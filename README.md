@@ -45,3 +45,22 @@ Run `python3 evaluate.py`. Five development cases check recall@3, MRR@3, and fal
 ## Daily work policy
 
 A useful daily session selects one backlog item, implements it, checks behavior, and records results. A day with no meaningful change needs no commit. A daily development task is enabled for 13:00 Asia/Almaty in the originating Codex chat. Future automation should prepare a local branch or draft PR, disclose assistance, stop on failed checks, and report blockers. It must never invent work history, manufacture activity, use private employer data, or merge/publish without the agreed review policy.
+
+## Independent Claude review
+
+[Claude PR review](.github/workflows/claude-review.yml) runs when the repository
+owner opens, reopens, or updates one of their own pull requests from a branch
+in this repository. Claude Sonnet receives the diff as text with tools
+disabled. A GitHub Actions bot posts or updates a single comment naming the
+reviewed commit. The Python CI runs separately.
+
+1. In a local Claude Code terminal, run `claude setup-token` and authorize it
+   with your Claude subscription.
+2. Add the token value to [this repository's Actions secrets](https://github.com/EliKiz/policy-evidence-copilot/settings/secrets/actions)
+   as `CLAUDE_CODE_OAUTH_TOKEN`.
+3. Open or update a PR or rerun the review workflow from the Actions tab.
+
+The workflow skips model calls until the secret exists and skips diffs over
+96,000 bytes. OAuth calls use the subscription's usage limits. The workflow
+uses the official Claude Code CLI and the standard GitHub Actions bot, so
+it does not require installing a separate GitHub app.
