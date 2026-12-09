@@ -12,13 +12,15 @@ Original ideas aligned with the supplied AI Engineer resume. The Instagram reel 
 
 Complete the first RAG project against [RAG_PLAN.md](RAG_PLAN.md): embeddings,
 top-five retrieval evaluation, separate re-ranking, and model answers with
-citations. Other projects are deferred. Daily work at 13:00 Asia/Almaty follows
-these criteria. Top-five metric arithmetic has tests; dense retrieval results
-are not available yet.
+citations. Top-five metrics have tests and run against the small lexical
+development fixture. Dense retrieval results are still pending. Other
+projects and application tools are deferred until the RAG criteria are met.
 
 ## Current delivery
 
-Offline lexical retrieval with exact excerpts, eight tests, five development evaluation cases and CI configuration. LLM generation, embeddings, API, UI and Langfuse are planned. Lexical overlap alone does not establish answer relevance. Small development fixtures do not demonstrate general quality.
+Offline lexical retrieval with exact excerpts, top-five ranking metrics, unit
+tests, five development evaluation cases, and CI. Embeddings, re-ranking and
+model-generated answers are planned.
 
 ## Workflow
 
@@ -30,4 +32,7 @@ Connected account: EliKiz. Public repository: https://github.com/EliKiz/policy-e
 
 ## Daily automation
 
-Enabled daily at 13:00 Asia/Almaty in the originating Codex chat. Select one useful backlog item, work on a branch, run checks and prepare a draft PR when possible. Disclose AI assistance. Never manufacture activity, backdate commits or merge automatically. If no useful change exists, skip the commit. Verify project and GitHub access on each run.
+The schedule is managed in the originating Codex chat. A useful increment
+starts on a branch. Merge after addressing actionable Claude findings and
+verifying that review and CI passed for the latest commit. Disclose AI
+assistance and skip commits when there is no useful change.

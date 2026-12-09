@@ -36,23 +36,25 @@ expansion, and tracing are deferred until the RAG criteria are met.
 
 ## Development
 
-Use short branches, implement one acceptance criterion, run tests, inspect the diff, and commit meaningful changes. CI runs tests on push and pull requests. Never backdate commits, create empty activity commits, or schedule pushes just to fill the contribution graph. Automated work must describe the real change and disclose AI assistance. Human review is required before adding portfolio claims or publishing generated changes.
+Use short branches, implement one acceptance criterion, run tests, inspect the diff, and commit meaningful changes. CI runs tests on push and pull requests. Document AI assistance. Address actionable Claude findings and wait for review and CI on the final commit before merging. Public code, documentation, commits, and reviews use English.
 
 ## Evaluation
 
-Run `python3 evaluate.py`. Five development cases check recall@3, MRR@3, and false evidence rate for two no-answer queries. These fixtures were written alongside the implementation and are deliberately small. Scores demonstrate regression checks only. CI fails when this fixture regresses. A separate, larger held-out set remains planned.
+Run `python3 evaluate.py`. The five development cases report Hit@5, Recall@5, MRR@5, and candidate recall at 20, plus the original top-three regression and false evidence checks. The corpus has three chunks, so top-five scores are only a smoke check. A larger benchmark with separate held-out questions is planned.
 
 ## Daily work policy
 
-A useful daily session selects one backlog item, implements it, checks behavior, and records results. A day with no meaningful change needs no commit. A daily development task is enabled for 13:00 Asia/Almaty in the originating Codex chat. Future automation should prepare a local branch or draft PR, disclose assistance, stop on failed checks, and report blockers. It must never invent work history, manufacture activity, use private employer data, or merge/publish without the agreed review policy.
+A daily Codex task selects one backlog item, prepares a pull request, and merges after addressing review findings and passing checks on the latest commit. If a check or review is unavailable, the pull request stays open. A day without a meaningful change needs no commit.
 
 ## Independent Claude review
 
 [Claude PR review](.github/workflows/claude-review.yml) runs when the repository
 owner opens, reopens, or updates one of their own pull requests from a branch
 in this repository. Claude Sonnet receives the diff as text with tools
-disabled. A GitHub Actions bot posts or updates a single comment naming the
-reviewed commit. The Python CI runs separately.
+disabled. The GitHub Actions bot updates one summary comment in Conversation
+and opens inline threads in Files changed for findings on validated diff
+lines. The summary names the reviewed commit and includes findings without a
+valid inline location. The Python CI runs separately.
 
 1. In a local Claude Code terminal, run `claude setup-token` and authorize it
    with your Claude subscription.
