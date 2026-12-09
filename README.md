@@ -20,15 +20,19 @@ Example: the first excerpt for `proof of address` is `synthetic/identity/v1#1`. 
 Question -> lowercase tokenization -> weighted lexical ranking -> exact excerpts + source IDs.
 Weights use corpus document frequency; ranking ties use source ID. Data is trusted local fixture content. Document instructions are never executed. A future LLM adapter must treat retrieved documents as untrusted and validate output citations.
 
-## Next increments
+## Agreed target: complete RAG
 
-1. Add a held-out retrieval dataset and measure recall@k, reciprocal rank, and false evidence rate.
-2. Compare this baseline with BM25 and embeddings on identical fixtures.
-3. Add an optional grounded LLM answer adapter with citation validation, abstention tests, and cost/latency reporting.
-4. Add a read-only application-check tool with schema validation and human approval boundaries.
-5. Expose an API, then a small TypeScript UI and optional Langfuse tracing with redaction.
+See [RAG_PLAN.md](RAG_PLAN.md) for completion criteria. The required pipeline is
+own documents -> pretrained embeddings -> vector search -> cross-encoder
+re-ranking -> model answer with citations. Evaluation must compare retrieval
+before and after re-ranking using Hit@5, Recall@5, MRR@5 and candidate recall.
 
-No performance claims until measured. Tiny fixtures establish mechanics, not general quality.
+`retrieval_metrics.py` implements top-five metrics with boundary tests. These
+are metric correctness checks, not measured dense retrieval results. The
+current three-document corpus is too small for a meaningful top-five benchmark.
+Next: expand the corpus and relevance labels, then implement embeddings,
+re-ranking, and model answering in that order. Other portfolio projects, UI
+expansion, and tracing are deferred until the RAG criteria are met.
 
 ## Development
 

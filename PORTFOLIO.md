@@ -8,6 +8,14 @@ Original ideas aligned with the supplied AI Engineer resume. The Instagram reel 
 | Application Review Agent | Typed tool calls, state, escalation | Synthetic applications, missing-field checks, unauthorized-action tests and replayable traces |
 | RAG Evaluation Lab | Retrieval comparisons and observability | Reproducible lexical/embedding comparison, latency/cost results and redacted traces |
 
+## Current priority
+
+Complete the first RAG project against [RAG_PLAN.md](RAG_PLAN.md): embeddings,
+top-five retrieval evaluation, separate re-ranking, and model answers with
+citations. Other projects are deferred. Daily work at 13:00 Asia/Almaty follows
+these criteria. Top-five metric arithmetic has tests; dense retrieval results
+are not available yet.
+
 ## Current delivery
 
 Offline lexical retrieval with exact excerpts, eight tests, five development evaluation cases and CI configuration. LLM generation, embeddings, API, UI and Langfuse are planned. Lexical overlap alone does not establish answer relevance. Small development fixtures do not demonstrate general quality.

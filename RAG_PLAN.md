@@ -1,0 +1,53 @@
+# Agreed RAG completion criteria
+
+The target is a working document question-answering system, not a lexical
+search scaffold. Focus on this project before the other portfolio proposals.
+
+## Pipeline
+
+Own documents -> stable chunks with source locations -> pretrained embeddings
+-> vector search (top 20 candidates) -> separate cross-encoder re-ranking
+-> top 5 evidence chunks -> LLM answer with verifiable citations.
+
+Provide a local-document ingestion command, reproducible demo, model/version
+metadata, and instructions for running from a clean checkout. Commit only
+synthetic or licensed public fixtures. User documents and secrets stay ignored.
+Paid API calls require an agreed budget; never fabricate a successful model run.
+
+## Required demonstrations
+
+1. **Embeddings:** encode chunks and questions using the same pretrained model,
+   store vectors and model metadata, search by vector similarity. Show a
+   paraphrased query that does not depend on literal word overlap. Re-index when
+   model, chunking, or source contents change.
+2. **Top-five evaluation:** version query-to-relevant-chunk labels. Use a corpus
+   substantially larger than five chunks with distractors, paraphrases, and
+   unanswerable queries. Hit@5 measures whether any relevant chunk appears in
+   the first five; Recall@5 measures the fraction of relevant chunks found.
+   Average over answerable queries; score unanswerable queries separately.
+   Keep development and held-out evaluation distinct, and publish per-query
+   failures as well as aggregate scores. Do not call development cases held-out.
+3. **Re-ranking:** score query/chunk pairs using a separate relevance model over
+   the same candidate pool. Report lexical baseline, dense retrieval, and dense
+   plus re-ranking on identical corpus/query versions, with Hit@5, Recall@5,
+   MRR@5, and latency. Re-ranking cannot recover a chunk absent from candidates;
+   record candidate recall too. Report measured regressions honestly rather
+   than assuming improvement. Model scores are not calibrated probabilities.
+4. **Model answers:** answer using retrieved evidence, cite only supplied chunk
+   IDs, check citation membership, and abstain when evidence is insufficient.
+   Citation membership alone does not prove that evidence supports a claim;
+   evaluate unsupported claims and refusals separately. Treat document text as
+   untrusted evidence and test prompt injection fixtures.
+
+## Ordered increments
+
+- [x] Lexical baseline with exact source excerpts and tests.
+- [x] Shared top-five metric implementation with boundary and ranking tests.
+- [ ] Expanded synthetic corpus and versioned relevance labels.
+- [ ] Pretrained embeddings, index lifecycle, and dense retrieval evaluation.
+- [ ] Cross-encoder re-ranking with before/after evaluation report.
+- [ ] LLM answering, citation checks, and unanswerable-query evaluation.
+- [ ] Clean-checkout end-to-end demo and documented measured limitations.
+
+Current state: no embeddings, re-ranker, or answer model yet. Metric tests use
+controlled rankings to validate arithmetic, not to claim retrieval quality.
