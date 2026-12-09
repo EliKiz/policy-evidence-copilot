@@ -96,10 +96,22 @@ jobs:
           } > prompt.txt
           if ! "$RUNNER_TEMP/claude-review-cli/bin/claude" -p \
             --safe-mode --model sonnet --max-turns 1 --no-session-persistence \
-            --tools '' --strict-mcp-config --disallowedTools 'mcp__*' \
+            --tools '' --strict-mcp-config --mcp-config '{"mcpServers":{}}' \
+            --disallowedTools 'mcp__*' \
             --output-format json --system-prompt-file instructions.txt \
             < prompt.txt > review.json 2> claude.stderr; then
-            echo "::error::Claude Code failed. Verify the OAuth secret and subscription usage limits."
+            # Classify known errors without exposing CLI output, the diff, or credentials.
+            if grep -Eqi '401|403|authenticat|invalid bearer|not logged in|revoked|oauth' review.json claude.stderr; then
+              echo "::error::Claude did not accept the subscription credentials."
+            elif grep -Eqi '429|rate.limit|quota|out of extra usage|usage limit|hit your limit' review.json claude.stderr; then
+              echo "::error::Claude reported a usage limit."
+            elif grep -Eqi 'unknown option|invalid argument|required argument|not supported with' review.json claude.stderr; then
+              echo "::error::Claude Code rejected the command configuration."
+            elif grep -Eqi 'ENOTFOUND|ECONN|ETIMEDOUT|network error|unable to connect|503|529' review.json claude.stderr; then
+              echo "::error::Claude Code could not reach the model service."
+            else
+              echo "::error::Claude Code exited before producing a review."
+            fi
             exit 1
           fi
           if ! result=$(jq -ce 'select(.is_error == false) | .result | select(type == "string" and length > 0) | .[0:8000]' review.json); then
