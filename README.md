@@ -1,0 +1,43 @@
+# Policy Evidence Copilot
+
+Independent portfolio project using **synthetic data only**. No employer code, documents, customers, or proprietary policies. AI-assisted development is disclosed in the commit history.
+
+## Current milestone: offline retrieval baseline
+
+A dependency-free Python CLI retrieves exact policy excerpts with stable source IDs. It returns no evidence when no token matches. It does **not** generate answers, call an LLM, implement a complete RAG system, or determine eligibility. A shared word can still retrieve irrelevant evidence; this is a baseline to measure and improve, not a banking product.
+
+Requires Python 3.11 or newer. From this directory:
+
+```sh
+python3 copilot.py "proof of address"
+python3 -m unittest discover -s tests -v
+```
+
+Example: the first excerpt for `proof of address` is `synthetic/identity/v1#1`. All data is bundled; no credentials or network needed.
+
+## Design
+
+Question -> lowercase tokenization -> weighted lexical ranking -> exact excerpts + source IDs.
+Weights use corpus document frequency; ranking ties use source ID. Data is trusted local fixture content. Document instructions are never executed. A future LLM adapter must treat retrieved documents as untrusted and validate output citations.
+
+## Next increments
+
+1. Add a held-out retrieval dataset and measure recall@k, reciprocal rank, and false evidence rate.
+2. Compare this baseline with BM25 and embeddings on identical fixtures.
+3. Add an optional grounded LLM answer adapter with citation validation, abstention tests, and cost/latency reporting.
+4. Add a read-only application-check tool with schema validation and human approval boundaries.
+5. Expose an API, then a small TypeScript UI and optional Langfuse tracing with redaction.
+
+No performance claims until measured. Tiny fixtures establish mechanics, not general quality.
+
+## Development
+
+Use short branches, implement one acceptance criterion, run tests, inspect the diff, and commit meaningful changes. CI runs tests on push and pull requests. Never backdate commits, create empty activity commits, or schedule pushes just to fill the contribution graph. Automated work must describe the real change and disclose AI assistance. Human review is required before adding portfolio claims or publishing generated changes.
+
+## Evaluation
+
+Run `python3 evaluate.py`. Five development cases check recall@3, MRR@3, and false evidence rate for two no-answer queries. These fixtures were written alongside the implementation and are deliberately small. Scores demonstrate regression checks only. CI fails when this fixture regresses. A separate, larger held-out set remains planned.
+
+## Daily work policy
+
+A useful daily session selects one backlog item, implements it, checks behavior, and records results. A day with no meaningful change needs no commit. Scheduling is optional and has not been enabled. Future automation should prepare a local branch or draft PR, disclose assistance, stop on failed checks, and report blockers. It must never invent work history, manufacture activity, use private employer data, or merge/publish without the agreed review policy.
