@@ -1,0 +1,5 @@
+[
+  {"id":"synthetic/identity/v1#1","text":"Identity verification requires a current photo identity document and proof of address."},
+  {"id":"synthetic/card/v1#1","text":"Card applications require a completed application form and a verified identity document."},
+  {"id":"synthetic/escalation/v1#1","text":"Missing documentation must be escalated to a human reviewer. Staff must not approve incomplete applications."}
+]

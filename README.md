@@ -40,4 +40,4 @@ Run `python3 evaluate.py`. Five development cases check recall@3, MRR@3, and fal
 
 ## Daily work policy
 
-A useful daily session selects one backlog item, implements it, checks behavior, and records results. A day with no meaningful change needs no commit. Scheduling is optional and has not been enabled. Future automation should prepare a local branch or draft PR, disclose assistance, stop on failed checks, and report blockers. It must never invent work history, manufacture activity, use private employer data, or merge/publish without the agreed review policy.
+A useful daily session selects one backlog item, implements it, checks behavior, and records results. A day with no meaningful change needs no commit. A daily development task is enabled for 13:00 Asia/Almaty in the originating Codex chat. Future automation should prepare a local branch or draft PR, disclose assistance, stop on failed checks, and report blockers. It must never invent work history, manufacture activity, use private employer data, or merge/publish without the agreed review policy.
