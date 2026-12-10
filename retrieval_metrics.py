@@ -48,3 +48,10 @@ def summarize_rankings(cases, *, k=5):
         f"mrr_at_{k}": fmean(score[f"reciprocal_rank_at_{k}"] for score in scores),
         "candidate_recall_at_20": fmean(candidate_recalls),
     }
+
+
+def precision_at_k(ranked_ids, relevant_ids, k=5):
+    """Fraction of the first k unique retrieved chunks that are relevant."""
+    relevant = set(relevant_ids)
+    top = list(ranked_ids)[:k]
+    return len([item for item in top if item in relevant]) / len(relevant)
