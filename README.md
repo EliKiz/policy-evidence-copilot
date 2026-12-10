@@ -35,7 +35,7 @@ criteria are met.
 
 ## Development
 
-Use short branches, implement one acceptance criterion, run tests, inspect the diff, and commit meaningful changes. CI runs tests on push and pull requests. Document AI assistance. Address actionable Claude findings and wait for review and CI on the final commit before merging. Public code, documentation, commits, and reviews use English.
+Use short branches, implement one acceptance criterion, run tests, inspect the diff, and commit meaningful changes. CI runs tests on push and pull requests. Document AI assistance. Fix blocking Claude findings and wait for the `Claude review` status and CI on the final commit before merging. Public code, documentation, commits, and reviews use English.
 
 ## Evaluation
 
@@ -59,41 +59,89 @@ measurements for dense retrieval and re-ranking remain separate milestones.
 ## Daily work policy
 
 A daily Codex task selects one backlog item and prepares a pull request. It
-   checks that Claude approved the exact PR head commit, addresses actionable
-findings, and merges only after CI and the required `Claude approval` check
-succeed on that commit. If enforcement or review is unavailable, the pull
-request stays open.
+merges only when GitHub shows the required checks green on the PR head
+commit: the Python tests and `Claude review`. When Claude reports a blocking
+finding, Codex fixes the code and pushes. If it disagrees, it replies in the
+thread with its reasoning and leaves the decision to the maintainer. Codex
+never resolves or unresolves Claude threads, edits bot comments, re-runs or
+dispatches the review, or changes `.github/claude-review/` or the review
+workflow in a feature pull request. If a check is pending, failed or
+unavailable, the pull request stays open.
 
 ## Independent Claude review
 
-[Claude PR review](.github/workflows/claude-review.yml) runs when the repository
-owner opens, reopens, or updates one of their own pull requests from a branch
-in this repository. Claude Sonnet receives the diff as text with tools
-disabled. The GitHub Actions bot updates one summary comment in Conversation
-and opens inline threads in Files changed for findings on validated diff
-lines. The summary names the reviewed commit and includes findings without a
-valid inline location. A rerun reuses a review only if the commit and its
-structured verdict and findings match. If Claude returns an explicit approval
-with no findings, the bot submits a GitHub approval for that commit. The
-`Claude approval` check verifies the current commit and the resulting
-`APPROVED` review from the bot. A human approval, a stale approval, a skipped
-or failed review, or a verdict with findings does not satisfy this check. The
-Python CI runs separately.
+[Claude PR review](.github/workflows/claude-review.yml) reviews every pull
+request, including pull requests from forks. It acts as an independent critic
+for the maintainer, for Codex and for outside contributors.
+
+**Independence.** The workflow runs on `pull_request_target`, so GitHub always
+takes the workflow, the prompt ([instructions](.github/claude-review/instructions.md))
+and the [review rules](.github/claude-review/rules.md) from the default
+branch. A pull request cannot change the reviewer that reviews it. Changes to
+the reviewer apply only after they are merged. Pull request content is fetched
+through the API as data. No job checks out, installs or executes pull request
+code. The job that holds the Claude token has no GitHub permissions, and the
+jobs that write to GitHub have no Claude token.
+
+**What Claude sees.** The numbered diff, the full text of changed files (up to
+80 KB in total), the pull request description, the project rules and its own earlier
+findings with their replies. The description and replies are marked as
+untrusted claims. Claude Code runs with all tools disabled.
+
+**Memory across commits.** On each new commit Claude reviews the whole pull
+request again and decides, for every open finding from earlier commits,
+whether it is fixed, withdrawn or still open. The bot resolves fixed and
+withdrawn threads with a short reply and does not repeat open ones. It opens
+threads only for new findings.
+
+**Verdict.** Every finding is `blocking` or `important`. The workflow sets
+the commit status `Claude review` on the PR head commit:
+
+- `pending` while the review runs;
+- `success` when no blocking finding is open;
+- `failure` when a blocking finding is open, or a changed file had no text
+  patch to review (binary or very large files);
+- `error` when the review could not run: missing secret, model failure, a
+  diff over 96,000 bytes or the daily limit for outside contributors.
+
+Findings that cannot be attached to a changed file are never blocking,
+because nobody could dismiss them. A finding withdrawn by Claude is listed in
+the summary so the maintainer can check it.
+
+**Who can dismiss a finding.** A maintainer resolves the thread, then re-runs
+the workflow. A re-run of a commit that was already reviewed only refreshes
+the verdict from the threads and does not call the model. If the pull request
+author resolves a blocking thread, the bot reopens it. To get a fresh review
+of the current commit, run the workflow manually from the Actions tab with
+the pull request number.
+
+**Outside contributors.** Their pull requests are reviewed automatically.
+To protect the subscription allowance, automatic reviews of a pull request
+from someone without write access are limited to 5 per day (repository
+variable `CLAUDE_REVIEW_OUTSIDER_DAILY_LIMIT`). After that the status is
+`error` until a maintainer re-runs the workflow. Outside contributors cannot
+push to this repository or merge: only people with write access can.
+
+### Setup
 
 1. In a local Claude Code terminal, run `claude setup-token` and authorize it
    with your Claude subscription.
-2. Add the token value to [this repository's Actions secrets](https://github.com/EliKiz/policy-evidence-copilot/settings/secrets/actions)
+2. Add the token to [this repository's Actions secrets](https://github.com/EliKiz/policy-evidence-copilot/settings/secrets/actions)
    as `CLAUDE_CODE_OAUTH_TOKEN`.
-3. Open or update a PR or rerun the review workflow from the Actions tab.
+3. Optional [repository variables](https://github.com/EliKiz/policy-evidence-copilot/settings/variables/actions):
+   `CLAUDE_REVIEW_MODEL` (default `sonnet`) and
+   `CLAUDE_REVIEW_OUTSIDER_DAILY_LIMIT` (default `5`).
+4. In [Rules](https://github.com/EliKiz/policy-evidence-copilot/settings/rules),
+   add a branch ruleset for `master`: require a pull request before merging,
+   block force pushes, and require the status checks `Claude review`,
+   `test (3.11)`, `test (3.12)` and `test (3.13)`. Leave the bypass list empty
+   so the gate also applies to the maintainer account that Codex uses.
 
-The workflow skips model calls until the secret exists and skips diffs over
-96,000 bytes. It checks that GitHub returned the full file list and all text
-changes before sending the diff. OAuth calls use the subscription's usage limits. The workflow
-uses the official Claude Code CLI and the standard GitHub Actions bot, so
-it does not require installing a separate GitHub app.
+The review workflow takes effect for new pull request events once it is on
+`master`. OAuth calls use the subscription's usage limits. The workflow uses
+the official Claude Code CLI and the standard GitHub Actions bot, so it does
+not require a separate GitHub app or the setting that lets Actions approve
+pull requests.
 
-To enforce the gate on `master`, enable **Allow GitHub Actions to create and
-approve pull requests** in Actions settings for this repository. In the branch
-rule, require pull requests and the status check **Claude approval** from
-GitHub Actions, including for administrators. The check verifies the approval
-it publishes, so a generic required approval count alone is insufficient.
+Run the reviewer's tests with the rest of the suite:
+`python3 -m unittest discover -s tests -v`.
