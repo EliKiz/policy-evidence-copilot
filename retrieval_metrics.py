@@ -51,7 +51,15 @@ def summarize_rankings(cases, *, k=5):
 
 
 def precision_at_k(ranked_ids, relevant_ids, k=5):
-    """Fraction of the first k unique retrieved chunks that are relevant."""
+    """Fraction of the first k unique retrieved chunks that are relevant.
+
+    The denominator is always k, so a ranking shorter than k scores lower.
+    An empty ranking scores 0.0.
+    """
+    if isinstance(k, bool) or not isinstance(k, int) or k < 1:
+        raise ValueError("k must be a positive integer")
+    if isinstance(ranked_ids, (str, bytes)) or isinstance(relevant_ids, (str, bytes)):
+        raise ValueError("Pass collections of chunk IDs, not a single string")
     relevant = set(relevant_ids)
-    top = list(ranked_ids)[:k]
-    return len([item for item in top if item in relevant]) / len(relevant)
+    top = list(dict.fromkeys(ranked_ids))[:k]
+    return sum(item in relevant for item in top) / k
