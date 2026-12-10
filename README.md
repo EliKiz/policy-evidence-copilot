@@ -45,9 +45,10 @@ Run `python3 evaluate.py`. The five development cases report Hit@5, Recall@5, MR
 ## Daily work policy
 
 A daily Codex task selects one backlog item and prepares a pull request. It
-checks that the bot summary identifies the exact PR head commit, addresses
-actionable findings, and merges only after CI and review succeed on that
-commit. If a check or review is unavailable, the pull request stays open.
+   checks that Claude approved the exact PR head commit, addresses actionable
+findings, and merges only after CI and the required `Claude approval` check
+succeed on that commit. If enforcement or review is unavailable, the pull
+request stays open.
 
 ## Independent Claude review
 
@@ -58,7 +59,12 @@ disabled. The GitHub Actions bot updates one summary comment in Conversation
 and opens inline threads in Files changed for findings on validated diff
 lines. The summary names the reviewed commit and includes findings without a
 valid inline location. A rerun on the same commit keeps its existing review
-threads and refreshes the summary link. The Python CI runs separately.
+threads and refreshes the summary link. If Claude returns an explicit approval
+with no findings, the bot submits a GitHub approval for that commit. The
+`Claude approval` check verifies the current commit and the resulting
+`APPROVED` review from the bot. A human approval, a stale approval, a skipped
+or failed review, or a verdict with findings does not satisfy this check. The
+Python CI runs separately.
 
 1. In a local Claude Code terminal, run `claude setup-token` and authorize it
    with your Claude subscription.
@@ -71,3 +77,9 @@ The workflow skips model calls until the secret exists and skips diffs over
 changes before sending the diff. OAuth calls use the subscription's usage limits. The workflow
 uses the official Claude Code CLI and the standard GitHub Actions bot, so
 it does not require installing a separate GitHub app.
+
+To enforce the gate on `master`, enable **Allow GitHub Actions to create and
+approve pull requests** in Actions settings for this repository. In the branch
+rule, require pull requests and the status check **Claude approval** from
+GitHub Actions, including for administrators. The check verifies the approval
+it publishes, so a generic required approval count alone is insufficient.

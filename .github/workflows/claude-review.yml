@@ -156,6 +156,8 @@ jobs:
           findings supported by the diff. Write in English. Give a concise
           summary and up to five findings. Write each finding as a short
           code review comment that explains the concrete impact and fix.
+          Return verdict "approve" only when you completed the review and
+          found no actionable issues. Otherwise return "changes_needed".
           Copy the exact FILE path and the L number shown next to an added
           line related to the finding. Use line 0 for general findings.
           Do not include secrets, exploit instructions, mentions, or external
@@ -166,8 +168,9 @@ jobs:
           {
             "type": "object",
             "additionalProperties": false,
-            "required": ["summary", "findings"],
+            "required": ["verdict", "summary", "findings"],
             "properties": {
+              "verdict": {"type": "string", "enum": ["approve", "changes_needed"]},
               "summary": {"type": "string"},
               "findings": {
                 "type": "array",
@@ -200,7 +203,10 @@ jobs:
           if (( cli_status != 0 )) || ! result=$(jq -ce '
             select(.is_error == false) | .structured_output
             | select((.summary | type == "string" and length > 0) and (.findings | type == "array"))
-            | {summary: .summary[0:1200], findings: (.findings[:5] | map(
+            | {
+                verdict: (if .verdict == "approve" and (.findings | length == 0)
+                          then "approve" else "changes_needed" end),
+                summary: .summary[0:1200], findings: (.findings[:5] | map(
                 select(type == "object") | {
                   path: (.path | if type == "string" then .[0:500] else "" end),
                   line: (.line | if type == "number" and . > 0 and . == floor
@@ -245,7 +251,7 @@ jobs:
           pr="repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER"
           comments="repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments"
           marker='<!-- claude-diff-review -->'
-          inline_marker='<!-- claude-inline-review -->'
+          review_marker='<!-- claude-code-verdict -->'
           current_head=$(gh api "$pr" --jq .head.sha)
           if [[ "$current_head" != "$HEAD_SHA" ]]; then
             exit 0
@@ -284,10 +290,11 @@ jobs:
 
           head = os.environ["HEAD_SHA"]
           summary = plain(review["summary"])
+          approval = review["verdict"] == "approve" and not review["findings"]
           payload = {
               "commit_id": head,
-              "event": "COMMENT",
-              "body": f"<!-- claude-inline-review -->\nClaude Sonnet review for {head[:12]}.",
+              "event": "APPROVE" if approval else "COMMENT",
+              "body": f"<!-- claude-code-verdict -->\nClaude Sonnet review for {head[:12]}.\n\n{summary}",
               "comments": comments,
           }
           Path("review-payload.json").write_text(json.dumps(payload))
@@ -295,21 +302,24 @@ jobs:
           Path("review-inline-fallback.md").write_text("\n".join(inline_fallback))
           PY
 
-          review_url=''
+          expected_state='COMMENTED'
+          if jq -e '.event == "APPROVE"' review-payload.json > /dev/null; then
+            expected_state='APPROVED'
+          fi
+          last_review=$(gh api "$pr/reviews" --paginate --slurp \
+            --jq "[.[][] | select(.user.login == \"github-actions[bot]\" and .commit_id == \"$HEAD_SHA\") | select(.body | startswith(\"$review_marker\"))] | last // {}")
           inline_failed=false
-          if jq -e '.comments | length > 0' review-payload.json > /dev/null; then
-            review_urls=$(gh api "$pr/reviews" --paginate \
-              --jq ".[] | select(.user.login == \"github-actions[bot]\" and .commit_id == \"$HEAD_SHA\") | select(.body | startswith(\"$inline_marker\")) | .html_url")
-            review_url="${review_urls%%$'\n'*}"
-            if [[ -z "$review_url" ]]; then
-              current_head=$(gh api "$pr" --jq .head.sha)
-              if [[ "$current_head" != "$HEAD_SHA" ]]; then
-                exit 0
-              fi
-              if ! review_url=$(gh api --method POST "$pr/reviews" --input review-payload.json --jq .html_url); then
-                inline_failed=true
-                echo "::warning::GitHub did not accept the line comments. Including their findings in the summary."
-              fi
+          review_url=''
+          if [[ "$(jq -r '.state // ""' <<< "$last_review")" == "$expected_state" ]]; then
+            review_url=$(jq -r '.html_url' <<< "$last_review")
+          else
+            current_head=$(gh api "$pr" --jq .head.sha)
+            if [[ "$current_head" != "$HEAD_SHA" ]]; then
+              exit 0
+            fi
+            if ! review_url=$(gh api --method POST "$pr/reviews" --input review-payload.json --jq .html_url); then
+              inline_failed=true
+              echo "::warning::GitHub rejected the submitted Claude review. The merge check will not pass without an approved review."
             fi
           fi
           ids=$(gh api "$comments" --paginate \
@@ -323,7 +333,7 @@ jobs:
               printf '\n\n'
               cat review-inline-fallback.md
             elif [[ -n "$review_url" ]]; then
-              printf '\n\n[See inline comments](%s)\n' "$review_url"
+              printf '\n\n[See the GitHub review](%s)\n' "$review_url"
             fi
           } > "$body"
           current_head=$(gh api "$pr" --jq .head.sha)
@@ -335,4 +345,40 @@ jobs:
               --field "body=@$body" --silent
           else
             gh api --method POST "$comments" --field "body=@$body" --silent
+          fi
+
+  approval:
+    name: Claude approval
+    needs: [review, comment]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      pull-requests: read
+    steps:
+      - name: Require a Claude approval of the current commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          REVIEW_RESULT: ${{ needs.review.result }}
+          PUBLISH_RESULT: ${{ needs.comment.result }}
+          REVIEW_JSON: ${{ needs.review.outputs.review }}
+        run: |
+          if [[ "$REVIEW_RESULT" != success || "$PUBLISH_RESULT" != success ]] ||
+              ! jq -e '.verdict == "approve" and .findings == []' <<< "$REVIEW_JSON" > /dev/null; then
+            echo "::error::Claude did not approve this commit. Fix the findings or rerun the unavailable review."
+            exit 1
+          fi
+          pr="repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER"
+          current_head=$(gh api "$pr" --jq .head.sha)
+          if [[ "$current_head" != "$HEAD_SHA" ]]; then
+            echo "::error::The pull request has a new commit and needs a fresh Claude approval."
+            exit 1
+          fi
+          latest=$(gh api "$pr/reviews" --paginate --slurp \
+            --jq "[.[][] | select(.user.login == \"github-actions[bot]\" and .commit_id == \"$HEAD_SHA\") | select(.body | startswith(\"<!-- claude-code-verdict -->\"))] | last // {}")
+          if ! jq -e '.state == "APPROVED"' <<< "$latest" > /dev/null; then
+            echo "::error::The current commit has no submitted approval from the Claude workflow."
+            exit 1
           fi
