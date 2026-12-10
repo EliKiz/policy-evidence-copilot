@@ -1,0 +1,92 @@
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+from benchmark_retrieval import evaluate, load_dataset
+
+
+class RetrievalBenchmarkTests(unittest.TestCase):
+    def test_report_separates_ranking_from_unanswerable_candidates(self):
+        result = evaluate()
+        self.assertEqual(result["split"], "development")
+        self.assertGreater(result["passage_count"], 20)
+        answerable = [query for query in result["queries"] if query["relevant_ids"]]
+        unanswerable = [query for query in result["queries"] if not query["relevant_ids"]]
+        self.assertTrue(any(len(query["relevant_ids"]) > 1 for query in answerable))
+        self.assertTrue(unanswerable)
+        query_metrics = {"hit_at_5", "recall_at_5", "reciprocal_rank_at_5"}
+        for query in answerable:
+            self.assertLessEqual(query_metrics, query.keys())
+        for query in unanswerable:
+            self.assertTrue(query_metrics.isdisjoint(query))
+        self.assertEqual(
+            result["ranking"].keys(),
+            {"hit_at_5", "recall_at_5", "mrr_at_5", "candidate_recall_at_20"},
+        )
+        for value in result["ranking"].values():
+            self.assertTrue(0.0 <= value <= 1.0)
+        self.assertEqual(result["answerable_count"], len(answerable))
+        self.assertEqual(result["unanswerable_count"], len(unanswerable))
+        self.assertEqual(
+            result["unanswerable_with_candidates"],
+            sum(query["has_candidates"] for query in unanswerable),
+        )
+
+    def test_documented_lexical_snapshot_for_v1(self):
+        result = evaluate()
+        self.assertEqual(result["dataset_version"], "riverglass-retrieval-v1")
+        self.assertAlmostEqual(result["ranking"]["hit_at_5"], 0.9375)
+        self.assertAlmostEqual(result["ranking"]["recall_at_5"], 0.90625)
+        self.assertAlmostEqual(result["ranking"]["candidate_recall_at_20"], 1.0)
+        closed_account = next(query for query in result["queries"] if query["id"] == "q12")
+        self.assertEqual(closed_account["hit_at_5"], 0.0)
+
+    def test_rejects_invalid_labels_and_missing_split(self):
+        corpus, labels = load_dataset()
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            (directory / "corpus.json").write_text(json.dumps(corpus), encoding="utf-8")
+            query_file = directory / "queries.json"
+            missing_split = dict(labels)
+            del missing_split["split"]
+            query_file.write_text(json.dumps(missing_split), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "query split"):
+                load_dataset(directory)
+
+            relevant = labels["queries"][0]["relevant_ids"][0]
+            for ids, message in [
+                (["missing-passage"], "Unknown relevant passage ID"),
+                ([relevant, relevant], "Duplicate relevant passage ID"),
+            ]:
+                with self.subTest(message=message):
+                    labels["queries"][0]["relevant_ids"] = ids
+                    query_file.write_text(json.dumps(labels), encoding="utf-8")
+                    with self.assertRaisesRegex(ValueError, message):
+                        load_dataset(directory)
+
+    def test_rejects_passage_and_query_integrity_errors(self):
+        corpus, labels = load_dataset()
+        passages = corpus["passages"]
+        queries = labels["queries"]
+        cases = [
+            ({**corpus, "version": "earlier"}, labels, "same version"),
+            ({**corpus, "passages": [*passages, passages[0]]}, labels, "Duplicate passage ID"),
+            ({**corpus, "passages": passages[:5]}, labels, "more than five passages"),
+            ({**corpus, "passages": [{"id": "broken"}]}, labels, "non-empty ID and text"),
+            (corpus, {**labels, "queries": [*queries, queries[0]]}, "Duplicate query ID"),
+            (corpus, {**labels, "queries": [{"id": "broken", "question": ""}]},
+             "non-empty ID and question"),
+            (corpus, {**labels, "queries": [{"id": "broken", "question": "Example?"}]},
+             "must list its relevant passage IDs"),
+            (corpus, {**labels, "queries": [q for q in queries if not q["relevant_ids"]]},
+             "requires answerable queries"),
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            for case_corpus, case_labels, message in cases:
+                with self.subTest(message=message):
+                    (directory / "corpus.json").write_text(json.dumps(case_corpus), encoding="utf-8")
+                    (directory / "queries.json").write_text(json.dumps(case_labels), encoding="utf-8")
+                    with self.assertRaisesRegex(ValueError, message):
+                        load_dataset(directory)

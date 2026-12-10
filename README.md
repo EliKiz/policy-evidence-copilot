@@ -27,12 +27,11 @@ own documents -> pretrained embeddings -> vector search -> cross-encoder
 re-ranking -> model answer with citations. Evaluation must compare retrieval
 before and after re-ranking using Hit@5, Recall@5, MRR@5 and candidate recall.
 
-`retrieval_metrics.py` implements top-five metrics with boundary tests. These
-are metric correctness checks, not measured dense retrieval results. The
-current three-document corpus is too small for a meaningful top-five benchmark.
-Next: expand the corpus and relevance labels, then implement embeddings,
-re-ranking, and model answering in that order. Other portfolio projects, UI
-expansion, and tracing are deferred until the RAG criteria are met.
+`retrieval_metrics.py` implements top-five metrics with boundary tests. The
+versioned synthetic development corpus provides a first comparison baseline.
+Next come embeddings, re-ranking, and model answering in that order. Other
+portfolio projects, UI expansion, and tracing are deferred until the RAG
+criteria are met.
 
 ## Development
 
@@ -41,6 +40,21 @@ Use short branches, implement one acceptance criterion, run tests, inspect the d
 ## Evaluation
 
 Run `python3 evaluate.py`. The five development cases report Hit@5, Recall@5, MRR@5, and candidate recall at 20, plus the original top-three regression and false evidence checks. The corpus has three chunks, so top-five scores are only a smoke check. A larger benchmark with separate held-out questions is planned.
+
+Run `python3 benchmark_retrieval.py` for the expanded development fixture.
+The [Riverglass dataset](data/retrieval_v1/) contains 30 fictional policy
+passages and 21 labeled queries, including overlapping policies, questions
+that require multiple passages, and five unanswerable questions. The JSON
+report includes retrieved chunk IDs and individual misses. It counts
+unanswerable queries with any candidates separately from ranking metrics.
+Returning a candidate does not mean a future answer model should use it.
+
+In the December 10, 2026 lexical run on `riverglass-retrieval-v1`, the 16
+answerable queries yielded 93.75% Hit@5, 90.63% Recall@5, and 100% candidate recall at 20.
+In that run, the closed-account policy for the “shut down” paraphrase
+(`q12`) was in the candidate pool but outside the first five.
+The labels were written alongside the corpus. A held-out benchmark and
+measurements for dense retrieval and re-ranking remain separate milestones.
 
 ## Daily work policy
 
