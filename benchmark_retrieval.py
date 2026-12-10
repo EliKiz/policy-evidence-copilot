@@ -10,6 +10,12 @@ from retrieval_metrics import ranking_metrics, summarize_rankings
 DATASET = Path(__file__).resolve().parent / "data" / "retrieval_v1"
 
 
+def has_nonempty_strings(entry, fields):
+    return isinstance(entry, dict) and all(
+        isinstance(entry.get(field), str) and entry[field].strip() for field in fields
+    )
+
+
 def load_dataset(directory=DATASET):
     corpus = json.loads((directory / "corpus.json").read_text(encoding="utf-8"))
     labels = json.loads((directory / "queries.json").read_text(encoding="utf-8"))
@@ -19,12 +25,7 @@ def load_dataset(directory=DATASET):
         raise ValueError("Specify a development or held-out query split")
 
     passages = corpus["passages"]
-    if any(
-        not isinstance(passage, dict)
-        or any(not isinstance(passage.get(field), str) or not passage[field].strip()
-               for field in ("id", "text"))
-        for passage in passages
-    ):
+    if any(not has_nonempty_strings(passage, ("id", "text")) for passage in passages):
         raise ValueError("Every passage needs a non-empty ID and text")
     passage_ids = {passage["id"] for passage in passages}
     if len(passage_ids) != len(passages):
@@ -34,7 +35,9 @@ def load_dataset(directory=DATASET):
     queries = labels["queries"]
     query_ids = set()
     for query in queries:
-        key, relevant = query["id"], query["relevant_ids"]
+        if not has_nonempty_strings(query, ("id", "question")):
+            raise ValueError("Every query needs a non-empty ID and question")
+        key, relevant = query["id"], query.get("relevant_ids")
         if key in query_ids:
             raise ValueError(f"Duplicate query ID: {key}")
         query_ids.add(key)

@@ -33,6 +33,15 @@ class RetrievalBenchmarkTests(unittest.TestCase):
             sum(query["has_candidates"] for query in unanswerable),
         )
 
+    def test_documented_lexical_snapshot_for_v1(self):
+        result = evaluate()
+        self.assertEqual(result["dataset_version"], "riverglass-retrieval-v1")
+        self.assertAlmostEqual(result["ranking"]["hit_at_5"], 0.9375)
+        self.assertAlmostEqual(result["ranking"]["recall_at_5"], 0.90625)
+        self.assertAlmostEqual(result["ranking"]["candidate_recall_at_20"], 1.0)
+        closed_account = next(query for query in result["queries"] if query["id"] == "q12")
+        self.assertEqual(closed_account["hit_at_5"], 0.0)
+
     def test_rejects_invalid_labels_and_missing_split(self):
         corpus, labels = load_dataset()
         with tempfile.TemporaryDirectory() as tmp:
@@ -66,6 +75,10 @@ class RetrievalBenchmarkTests(unittest.TestCase):
             ({**corpus, "passages": passages[:5]}, labels, "more than five passages"),
             ({**corpus, "passages": [{"id": "broken"}]}, labels, "non-empty ID and text"),
             (corpus, {**labels, "queries": [*queries, queries[0]]}, "Duplicate query ID"),
+            (corpus, {**labels, "queries": [{"id": "broken", "question": ""}]},
+             "non-empty ID and question"),
+            (corpus, {**labels, "queries": [{"id": "broken", "question": "Example?"}]},
+             "must list its relevant passage IDs"),
             (corpus, {**labels, "queries": [q for q in queries if not q["relevant_ids"]]},
              "requires answerable queries"),
         ]
