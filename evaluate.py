@@ -1,6 +1,7 @@
 """Small regression fixture, not a held-out quality benchmark."""
 import json
 from copilot import load
+from retrieval_metrics import summarize_rankings
 
 CASES = [
     ("proof of address", "synthetic/identity/v1#1"),
@@ -12,19 +13,18 @@ CASES = [
 
 def evaluate():
     r = load()
-    relevant = reciprocal = negatives = false_evidence = recall = 0
+    answerable = []
+    negatives = false_evidence = 0
     for question, expected in CASES:
-        ids = [h.source for h in r.search(question)]
+        ids = [h.source for h in r.search(question, k=20)]
         if expected is None:
             negatives += 1
             false_evidence += bool(ids)
         else:
-            relevant += 1
-            if expected in ids:
-                recall += 1
-                reciprocal += 1 / (ids.index(expected) + 1)
-    return {"fixture_cases": len(CASES), "recall_at_3": recall / relevant,
-            "mrr_at_3": reciprocal / relevant,
+            answerable.append((ids, [expected], ids))
+    legacy = summarize_rankings(answerable, k=3)
+    return {"fixture_cases": len(CASES), "recall_at_3": legacy["recall_at_3"],
+            "mrr_at_3": legacy["mrr_at_3"], **summarize_rankings(answerable),
             "false_evidence_rate": false_evidence / negatives,
             "note": "Development regression fixtures; not held-out or production evidence."}
 
