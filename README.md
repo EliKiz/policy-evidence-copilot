@@ -57,7 +57,8 @@ in this repository. Claude Sonnet receives the diff as text with tools
 disabled. The GitHub Actions bot updates one summary comment in Conversation
 and opens inline threads in Files changed for findings on validated diff
 lines. The summary names the reviewed commit and includes findings without a
-valid inline location. The Python CI runs separately.
+valid inline location. A rerun on the same commit keeps its existing review
+threads and refreshes the summary link. The Python CI runs separately.
 
 1. In a local Claude Code terminal, run `claude setup-token` and authorize it
    with your Claude subscription.
@@ -66,6 +67,7 @@ valid inline location. The Python CI runs separately.
 3. Open or update a PR or rerun the review workflow from the Actions tab.
 
 The workflow skips model calls until the secret exists and skips diffs over
-96,000 bytes. OAuth calls use the subscription's usage limits. The workflow
+96,000 bytes. It checks that GitHub returned the full file list and all text
+changes before sending the diff. OAuth calls use the subscription's usage limits. The workflow
 uses the official Claude Code CLI and the standard GitHub Actions bot, so
 it does not require installing a separate GitHub app.

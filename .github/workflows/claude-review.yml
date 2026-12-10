@@ -51,41 +51,56 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           endpoint="repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER"
-          current_head=$(gh api "$endpoint" --jq .head.sha)
+          read -r current_head expected_files < <(gh api "$endpoint" --jq '[.head.sha, .changed_files] | join(" ")')
           if [[ "$current_head" != "$HEAD_SHA" ]]; then
+            exit 0
+          fi
+          if (( expected_files > 3000 )); then
+            echo "::notice::Claude review skipped. GitHub cannot return every changed file."
             exit 0
           fi
           diff="$RUNNER_TEMP/review.diff"
           gh api --paginate --slurp "$endpoint/files" > "$RUNNER_TEMP/review-files.json"
-          python3 -I - "$RUNNER_TEMP/review-files.json" "$RUNNER_TEMP/review-anchors.json" > "$diff" <<'PY'
+          python3 -I - "$RUNNER_TEMP/review-files.json" "$RUNNER_TEMP/review-anchors.json" "$expected_files" > "$diff" <<'PY'
           import json
           from pathlib import Path
           import re
           import sys
 
           anchors = {}
-          for page in json.loads(Path(sys.argv[1]).read_text()):
-              for file in page:
-                  patch = file.get("patch")
-                  if not patch:
-                      continue
-                  path = file["filename"]
-                  print("FILE", json.dumps(path, ensure_ascii=False))
-                  added = []
-                  number = None
-                  for row in patch.split("\n"):
-                      hunk = re.match(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@", row)
-                      if hunk:
-                          number = int(hunk.group(1))
-                      if number is not None and row.startswith(("+", " ")):
-                          print(f"{row[0]} L{number} | {row[1:]}")
-                          if row.startswith("+"):
-                              added.append(number)
-                          number += 1
-                      else:
-                          print(row)
-                  if added:
-                      anchors[path] = added
+          pages = json.loads(Path(sys.argv[1]).read_text())
+          files = [file for page in pages for file in page]
+          if len(files) != int(sys.argv[3]):
+              raise SystemExit("GitHub returned an incomplete changed-file list.")
+          omitted = 0
+          for file in files:
+              patch = file.get("patch")
+              if not patch and not file["changes"]:
+                  omitted += 1
+                  continue
+              rows = (patch or "").split("\n")
+              if (sum(row.startswith("+") for row in rows) != file["additions"]
+                      or sum(row.startswith("-") for row in rows) != file["deletions"]):
+                  raise SystemExit("GitHub returned an incomplete text patch.")
+              path = file["filename"]
+              print("FILE", json.dumps(path, ensure_ascii=False))
+              added = []
+              number = None
+              for row in rows:
+                  hunk = re.match(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@", row)
+                  if hunk:
+                      number = int(hunk.group(1))
+                  if number is not None and row.startswith(("+", " ")):
+                      print(f"{row[0]} L{number} | {row[1:]}")
+                      if row.startswith("+"):
+                          added.append(number)
+                      number += 1
+                  else:
+                      print(row)
+              if added:
+                  anchors[path] = added
+          if omitted and omitted < len(files):
+              print(f"\nGitHub supplied no text patch for {omitted} file(s) with no text changes.")
           Path(sys.argv[2]).write_text(json.dumps(anchors, separators=(",", ":")))
           PY
           current_head=$(gh api "$endpoint" --jq .head.sha)
