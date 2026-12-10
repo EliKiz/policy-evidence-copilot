@@ -44,7 +44,8 @@ Paid API calls require an agreed budget; never fabricate a successful model run.
 
 - [x] Lexical baseline with exact source excerpts and tests.
 - [x] Per-query and aggregate ranking metrics, validated on development fixtures.
-- [ ] Expanded synthetic corpus and versioned relevance labels.
+- [x] Expanded synthetic corpus and versioned development relevance labels.
+- [ ] Separate held-out relevance labels and comparison report.
 - [ ] Pretrained embeddings, index lifecycle, and dense retrieval evaluation.
 - [ ] Cross-encoder re-ranking with before/after evaluation report.
 - [ ] LLM answering, citation checks, and unanswerable-query evaluation.

@@ -1,0 +1,78 @@
+"""Measure the lexical baseline against a versioned development dataset."""
+
+import json
+from pathlib import Path
+
+from copilot import Retriever
+from retrieval_metrics import ranking_metrics, summarize_rankings
+
+
+DATASET = Path(__file__).resolve().parent / "data" / "retrieval_v1"
+
+
+def load_dataset(directory=DATASET):
+    corpus = json.loads((directory / "corpus.json").read_text(encoding="utf-8"))
+    labels = json.loads((directory / "queries.json").read_text(encoding="utf-8"))
+    if corpus["version"] != labels["version"]:
+        raise ValueError("Corpus and relevance labels must have the same version")
+
+    passages = corpus["passages"]
+    passage_ids = {passage["id"] for passage in passages}
+    if len(passage_ids) != len(passages):
+        raise ValueError("Duplicate passage ID")
+    if len(passage_ids) <= 5:
+        raise ValueError("The corpus needs more than five passages to measure top-five retrieval")
+    queries = labels["queries"]
+    query_ids = set()
+    for query in queries:
+        key, relevant = query["id"], query["relevant_ids"]
+        if key in query_ids:
+            raise ValueError(f"Duplicate query ID: {key}")
+        query_ids.add(key)
+        if not isinstance(relevant, list) or any(not isinstance(item, str) for item in relevant):
+            raise ValueError(f"Query {key} must list its relevant passage IDs")
+        if not set(relevant) <= passage_ids:
+            raise ValueError(f"Unknown relevant passage ID for query {key}")
+    if not any(query["relevant_ids"] for query in queries):
+        raise ValueError("The benchmark requires answerable queries")
+    return corpus, labels
+
+
+def evaluate(directory=DATASET):
+    corpus, labels = load_dataset(directory)
+    retriever = Retriever(corpus["passages"])
+    answerable = []
+    with_candidates = 0
+    rows = []
+    for query in labels["queries"]:
+        relevant = query["relevant_ids"]
+        candidates = [hit.source for hit in retriever.search(query["question"], k=20)]
+        row = {
+            "id": query["id"],
+            "question": query["question"],
+            "relevant_ids": relevant,
+            "top_five": candidates[:5],
+        }
+        if relevant:
+            answerable.append((candidates, relevant, candidates))
+            row.update(ranking_metrics(candidates, relevant))
+        else:
+            row["has_candidates"] = bool(candidates)
+            with_candidates += row["has_candidates"]
+        rows.append(row)
+
+    return {
+        "dataset_version": corpus["version"],
+        "split": labels["split"],
+        "retriever": "lexical",
+        "passage_count": len(corpus["passages"]),
+        "answerable_count": len(answerable),
+        "unanswerable_count": len(rows) - len(answerable),
+        "unanswerable_with_candidates": with_candidates,
+        "ranking": summarize_rankings(answerable),
+        "queries": rows,
+    }
+
+
+if __name__ == "__main__":
+    print(json.dumps(evaluate(), indent=2))

@@ -1,0 +1,146 @@
+{
+  "version": "riverglass-retrieval-v1",
+  "split": "development",
+  "queries": [
+    {
+      "id": "q01",
+      "question": "Can I use a delivery receipt as proof of where I live when I join?",
+      "relevant_ids": [
+        "riverglass/identity/v1#2"
+      ]
+    },
+    {
+      "id": "q02",
+      "question": "What do I need if my legal surname and the one on my ID don't match?",
+      "relevant_ids": [
+        "riverglass/identity/v1#3"
+      ]
+    },
+    {
+      "id": "q03",
+      "question": "Do I need a second document for a new membership after showing my passport?",
+      "relevant_ids": [
+        "riverglass/identity/v1#1",
+        "riverglass/identity/v1#2"
+      ]
+    },
+    {
+      "id": "q04",
+      "question": "I misplaced my debit card at home. Can I turn off spending and switch it back on?",
+      "relevant_ids": [
+        "riverglass/card/v1#2"
+      ]
+    },
+    {
+      "id": "q05",
+      "question": "My wallet was taken and I see strange purchases. What should staff do?",
+      "relevant_ids": [
+        "riverglass/card/v1#3"
+      ]
+    },
+    {
+      "id": "q06",
+      "question": "How long does it usually take to mail a replacement?",
+      "relevant_ids": [
+        "riverglass/card/v1#4"
+      ]
+    },
+    {
+      "id": "q07",
+      "question": "What information is needed when the ATM debits my account without giving me money?",
+      "relevant_ids": [
+        "riverglass/atm/v1#2"
+      ]
+    },
+    {
+      "id": "q08",
+      "question": "A cash machine swallowed my card. When does the team need to hear about it?",
+      "relevant_ids": [
+        "riverglass/atm/v1#1"
+      ]
+    },
+    {
+      "id": "q09",
+      "question": "Can an employee stop a bank transfer that hasn't left yet?",
+      "relevant_ids": [
+        "riverglass/transfers/v1#1"
+      ]
+    },
+    {
+      "id": "q10",
+      "question": "How long before staff trace money I was supposed to receive from someone else?",
+      "relevant_ids": [
+        "riverglass/transfers/v1#2"
+      ]
+    },
+    {
+      "id": "q11",
+      "question": "Do both owners have to agree to close a shared account, and can it close with a payment pending?",
+      "relevant_ids": [
+        "riverglass/accounts/v1#4",
+        "riverglass/accounts/v1#1"
+      ]
+    },
+    {
+      "id": "q12",
+      "question": "I need a paper statement from an account I already shut down.",
+      "relevant_ids": [
+        "riverglass/accounts/v1#3"
+      ]
+    },
+    {
+      "id": "q13",
+      "question": "My handset was stolen. What should be disabled before I enroll the new one?",
+      "relevant_ids": [
+        "riverglass/access/v1#2"
+      ]
+    },
+    {
+      "id": "q14",
+      "question": "When does an unresolved service complaint go to the service lead?",
+      "relevant_ids": [
+        "riverglass/complaints/v1#2"
+      ]
+    },
+    {
+      "id": "q15",
+      "question": "Does a temporary increase to spending also let me take more cash out?",
+      "relevant_ids": [
+        "riverglass/limits/v1#1",
+        "riverglass/limits/v1#2"
+      ]
+    },
+    {
+      "id": "q16",
+      "question": "Can I skip the next scheduled bill without undoing one that already went out?",
+      "relevant_ids": [
+        "riverglass/payments/v1#1"
+      ]
+    },
+    {
+      "id": "q17",
+      "question": "What monthly fee will I pay for international card purchases?",
+      "relevant_ids": []
+    },
+    {
+      "id": "q18",
+      "question": "Which exchange rate applies when I send a transfer to Japan?",
+      "relevant_ids": []
+    },
+    {
+      "id": "q19",
+      "question": "Can a sixteen-year-old open a joint membership without a parent?",
+      "relevant_ids": []
+    },
+    {
+      "id": "q20",
+      "question": "How much interest does a closed account earn on its remaining balance?",
+      "relevant_ids": []
+    },
+    {
+      "id": "q21",
+      "question": "What is the daily limit for an ATM withdrawal in dollars?",
+      "relevant_ids": []
+    }
+  ]
+}

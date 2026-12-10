@@ -1,0 +1,125 @@
+{
+  "version": "riverglass-retrieval-v1",
+  "passages": [
+    {
+      "id": "riverglass/address/v1#1",
+      "text": "For an address change on an existing membership, accept a lease or utility bill issued within the past 90 days. A post office box may be kept as a mailing address only."
+    },
+    {
+      "id": "riverglass/identity/v1#1",
+      "text": "A new member must present an unexpired passport, national identity card, or driver license. A debit card and a photograph of a document are not accepted as primary identity evidence."
+    },
+    {
+      "id": "riverglass/identity/v1#2",
+      "text": "New memberships require proof of residential address in addition to the identity document. Accept a current lease, utility bill, or government letter. Do not use a delivery receipt to establish residence."
+    },
+    {
+      "id": "riverglass/identity/v1#3",
+      "text": "If the name on an identity document differs from the application, collect a name-change certificate and send the application to manual verification."
+    },
+    {
+      "id": "riverglass/card/v1#1",
+      "text": "An existing member may request a second physical debit card at a branch. Verify the member's identity and record the cardholder's consent before submitting the request."
+    },
+    {
+      "id": "riverglass/card/v1#2",
+      "text": "A card temporarily misplaced at home can be locked in the mobile app. Unlocking restores purchases when the member confirms the card is back in their possession."
+    },
+    {
+      "id": "riverglass/card/v1#3",
+      "text": "When a physical card is stolen or cannot be found, cancel it permanently, order a replacement, and refer unfamiliar purchases to the card disputes team."
+    },
+    {
+      "id": "riverglass/card/v1#4",
+      "text": "A replacement card is usually mailed within three business days. The member may ask for a pickup at the branch before the mailing request is submitted."
+    },
+    {
+      "id": "riverglass/card/v1#5",
+      "text": "A temporary merchant hold can appear before a card purchase settles. The dispute intake form accepts settled amounts, while open merchant holds go to card support."
+    },
+    {
+      "id": "riverglass/card/v1#6",
+      "text": "An expired physical card must be destroyed after its replacement arrives. If automatic renewal is disabled, staff must verify the mailing address and place a renewal order."
+    },
+    {
+      "id": "riverglass/atm/v1#1",
+      "text": "If a cash machine keeps a member's card, record the terminal number and site, then contact card operations before the end of the next business day. Never promise the card will be returned."
+    },
+    {
+      "id": "riverglass/atm/v1#2",
+      "text": "When a cash withdrawal is posted without cash being dispensed, collect the terminal number, date, time and amount. Open an ATM cash discrepancy case."
+    },
+    {
+      "id": "riverglass/atm/v1#3",
+      "text": "For a cash deposit stuck in a cash machine, record the deposit amount and any receipt reference. Site operations reconciles the cash machine before staff adjust the balance."
+    },
+    {
+      "id": "riverglass/transfers/v1#1",
+      "text": "A scheduled domestic transfer may be canceled until its status changes from queued to sent. Once sent, open a transfer recall request rather than canceling the instruction."
+    },
+    {
+      "id": "riverglass/transfers/v1#2",
+      "text": "To check a missing incoming transfer, obtain the sender's transaction reference and confirmation of the destination account. Open a trace only after two business days have elapsed."
+    },
+    {
+      "id": "riverglass/transfers/v1#3",
+      "text": "When an outbound transfer is held for verification, leave the instruction unchanged and collect proof of the beneficiary if requested. Never create a second transfer while the first is held."
+    },
+    {
+      "id": "riverglass/transfers/v1#4",
+      "text": "A beneficiary name correction is allowed while a payment is queued. If funds have already left, record the discrepancy and ask the payments team to review the recall options."
+    },
+    {
+      "id": "riverglass/accounts/v1#1",
+      "text": "Before closing a membership account, ensure the remaining balance is zero and that no card payments or transfers are pending. Review any scheduled deposits with the member."
+    },
+    {
+      "id": "riverglass/accounts/v1#2",
+      "text": "When a restricted account has a balance, staff may record a closure request but must route instructions for the remaining funds to account operations."
+    },
+    {
+      "id": "riverglass/accounts/v1#3",
+      "text": "Statements for a closed account are still available at a branch. Verify the former member's identity before providing a printed copy."
+    },
+    {
+      "id": "riverglass/accounts/v1#4",
+      "text": "For a joint account closure, obtain consent from all account holders. If one holder is unavailable, create a manual review case."
+    },
+    {
+      "id": "riverglass/access/v1#1",
+      "text": "For online banking password recovery, verify identity through a registered phone or in person. An employee must never ask a member to disclose their current password."
+    },
+    {
+      "id": "riverglass/access/v1#2",
+      "text": "A reported stolen phone must be disconnected from mobile banking. Revoke the enrolled device before helping the member register a replacement."
+    },
+    {
+      "id": "riverglass/access/v1#3",
+      "text": "When a member cannot receive a verification code because their phone number changed, complete an in-person identity check before updating the registered phone."
+    },
+    {
+      "id": "riverglass/complaints/v1#1",
+      "text": "For a complaint about a branch visit, record the date, branch and concern in the complaint register. Give the member the reference number from the register."
+    },
+    {
+      "id": "riverglass/complaints/v1#2",
+      "text": "If a service complaint has no resolution after five business days, assign it to the service lead. Do not tell the member a complaint is resolved before the owner records an outcome."
+    },
+    {
+      "id": "riverglass/limits/v1#1",
+      "text": "A temporary increase to the daily debit purchase limit requires member verification and an expiry date. The increase applies to in-store and online purchases, not cash withdrawals."
+    },
+    {
+      "id": "riverglass/limits/v1#2",
+      "text": "Cash withdrawal limits are maintained separately from card purchase limits. A request to increase the cash limit is handled by the cash services team."
+    },
+    {
+      "id": "riverglass/payments/v1#1",
+      "text": "A recurring bill payment can be paused for any future run that has not yet been initiated. Pausing the schedule does not reverse a payment already submitted."
+    },
+    {
+      "id": "riverglass/payments/v1#2",
+      "text": "When a member reports a duplicate settled bill payment, collect both payment references and submit a billing dispute. A recurring schedule may be paused separately."
+    }
+  ]
+}
