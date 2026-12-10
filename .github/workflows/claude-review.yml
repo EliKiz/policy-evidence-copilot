@@ -269,6 +269,7 @@ jobs:
 
           comments = []
           general = []
+          inline_fallback = []
           seen = set()
           for finding in review["findings"]:
               path, line, body = finding["path"], finding["line"], plain(finding["body"])
@@ -277,6 +278,7 @@ jobs:
               seen.add((path, line, body))
               if line in anchors.get(path, ()):
                   comments.append({"path": path, "line": line, "side": "RIGHT", "body": body})
+                  inline_fallback.append(f"- **{plain(path)}:{line}:** {body}")
               else:
                   general.append(f"- **{plain(path) or 'General'}:** {body}")
 
@@ -290,6 +292,7 @@ jobs:
           }
           Path("review-payload.json").write_text(json.dumps(payload))
           Path("review-summary.md").write_text("\n\n".join([summary, *general]))
+          Path("review-inline-fallback.md").write_text("\n".join(inline_fallback))
           PY
 
           review_url=''
@@ -318,7 +321,7 @@ jobs:
             cat review-summary.md
             if [[ "$inline_failed" == true ]]; then
               printf '\n\n'
-              jq -r '.comments[] | "- " + .body' review-payload.json
+              cat review-inline-fallback.md
             elif [[ -n "$review_url" ]]; then
               printf '\n\n[See inline comments](%s)\n' "$review_url"
             fi
