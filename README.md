@@ -44,7 +44,10 @@ Run `python3 evaluate.py`. The five development cases report Hit@5, Recall@5, MR
 
 ## Daily work policy
 
-A daily Codex task selects one backlog item, prepares a pull request, and merges after addressing review findings and passing checks on the latest commit. If a check or review is unavailable, the pull request stays open. A day without a meaningful change needs no commit.
+A daily Codex task selects one backlog item and prepares a pull request. It
+checks that the bot summary identifies the exact PR head commit, addresses
+actionable findings, and merges only after CI and review succeed on that
+commit. If a check or review is unavailable, the pull request stays open.
 
 ## Independent Claude review
 

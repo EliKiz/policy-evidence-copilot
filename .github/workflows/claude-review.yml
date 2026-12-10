@@ -28,6 +28,7 @@ jobs:
       pull-requests: read
     outputs:
       review: ${{ steps.claude.outputs.review }}
+      anchors: ${{ steps.diff.outputs.anchors }}
     steps:
       - name: Check whether Claude is configured
         id: credentials
@@ -56,18 +57,21 @@ jobs:
           fi
           diff="$RUNNER_TEMP/review.diff"
           gh api --paginate --slurp "$endpoint/files" > "$RUNNER_TEMP/review-files.json"
-          python3 -I - "$RUNNER_TEMP/review-files.json" > "$diff" <<'PY'
+          python3 -I - "$RUNNER_TEMP/review-files.json" "$RUNNER_TEMP/review-anchors.json" > "$diff" <<'PY'
           import json
           from pathlib import Path
           import re
           import sys
 
+          anchors = {}
           for page in json.loads(Path(sys.argv[1]).read_text()):
               for file in page:
                   patch = file.get("patch")
                   if not patch:
                       continue
-                  print("FILE", json.dumps(file["filename"], ensure_ascii=False))
+                  path = file["filename"]
+                  print("FILE", json.dumps(path, ensure_ascii=False))
+                  added = []
                   number = None
                   for row in patch.split("\n"):
                       hunk = re.match(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@", row)
@@ -75,9 +79,14 @@ jobs:
                           number = int(hunk.group(1))
                       if number is not None and row.startswith(("+", " ")):
                           print(f"{row[0]} L{number} | {row[1:]}")
+                          if row.startswith("+"):
+                              added.append(number)
                           number += 1
                       else:
                           print(row)
+                  if added:
+                      anchors[path] = added
+          Path(sys.argv[2]).write_text(json.dumps(anchors, separators=(",", ":")))
           PY
           current_head=$(gh api "$endpoint" --jq .head.sha)
           if [[ "$current_head" != "$HEAD_SHA" ]]; then
@@ -87,6 +96,12 @@ jobs:
             echo "::notice::Claude review skipped. The diff is empty or larger than 96,000 bytes."
             exit 0
           fi
+          anchor_file="$RUNNER_TEMP/review-anchors.json"
+          if [[ "$(wc -c < "$anchor_file")" -gt 96000 ]]; then
+            echo "::notice::Claude review skipped. The changed-line index is too large."
+            exit 0
+          fi
+          printf 'anchors=%s\n' "$(cat "$anchor_file")" >> "$GITHUB_OUTPUT"
           printf 'ready=true\n' >> "$GITHUB_OUTPUT"
 
       - name: Install pinned Claude Code CLI
@@ -170,9 +185,14 @@ jobs:
           if (( cli_status != 0 )) || ! result=$(jq -ce '
             select(.is_error == false) | .structured_output
             | select((.summary | type == "string" and length > 0) and (.findings | type == "array"))
-            | {summary: .summary[0:1200], findings: (.findings[:5] | map({
-                path: .path[0:500], line, body: .body[0:1400]
-              }))}
+            | {summary: .summary[0:1200], findings: (.findings[:5] | map(
+                select(type == "object") | {
+                  path: (.path | if type == "string" then .[0:500] else "" end),
+                  line: (.line | if type == "number" and . > 0 and . == floor
+                                  and . < 100000000 then . else 0 end),
+                  body: (.body | strings | .[0:1400])
+                }
+              ))}
           ' review.json); then
             # Classify known errors without exposing CLI output, the diff, or credentials.
             failure=$(jq -r 'select(.is_error == true) | .result | strings' review.json 2>/dev/null || true)
@@ -205,6 +225,7 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           REVIEW_JSON: ${{ needs.review.outputs.review }}
+          ANCHORS_JSON: ${{ needs.review.outputs.anchors }}
         run: |
           pr="repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER"
           comments="repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments"
@@ -215,7 +236,6 @@ jobs:
             exit 0
           fi
           cd "$RUNNER_TEMP"
-          gh api --paginate --slurp "$pr/files" > review-files.json
           python3 -I - <<'PY'
           import html
           import json
@@ -230,21 +250,7 @@ jobs:
               return re.sub(r"([\\\x60*_\[\]~])", r"\\\1", html.escape(text, quote=False))
 
           review = json.loads(os.environ["REVIEW_JSON"])
-          pages = json.loads(Path("review-files.json").read_text())
-          anchors = {}
-          for page in pages:
-              for file in page:
-                  lines = set()
-                  number = None
-                  for row in (file.get("patch") or "").split("\n"):
-                      hunk = re.match(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@", row)
-                      if hunk:
-                          number = int(hunk.group(1))
-                      elif number is not None and row.startswith(("+", " ")):
-                          if row.startswith("+"):
-                              lines.add(number)
-                          number += 1
-                  anchors[file["filename"]] = lines
+          anchors = json.loads(os.environ["ANCHORS_JSON"])
 
           comments = []
           general = []

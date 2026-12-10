@@ -1,9 +1,18 @@
 import unittest
 
+from evaluate import evaluate
 from retrieval_metrics import ranking_metrics, summarize_rankings
 
 
 class RankingMetricsTests(unittest.TestCase):
+    def test_evaluation_reports_rankings_and_absences(self):
+        result = evaluate()
+        self.assertEqual(result["fixture_cases"], 5)
+        for metric in ("hit_at_5", "recall_at_5", "mrr_at_5", "candidate_recall_at_20"):
+            with self.subTest(metric=metric):
+                self.assertEqual(result[metric], 1.0)
+        self.assertEqual(result["false_evidence_rate"], 0.0)
+
     def test_fifth_result_counts_but_sixth_does_not(self):
         ranked = ["a", "b", "c", "d", "e", "f"]
         self.assertEqual(ranking_metrics(ranked, ["e"])["hit_at_5"], 1)
