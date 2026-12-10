@@ -49,10 +49,10 @@ report includes retrieved chunk IDs and individual misses. It counts
 unanswerable queries with any candidates separately from ranking metrics.
 Returning a candidate does not mean a future answer model should use it.
 
-The lexical baseline has Hit@5 of 93.75%, Recall@5 of 90.63%, and candidate
-recall at 20 of 100% on the 16 answerable development queries. For example,
-`q12` asks for a statement for an account that was “shut down.” The relevant
-closed-account policy is in the candidate pool but outside the first five.
+In the initial lexical run on `riverglass-retrieval-v1`, the 16 answerable
+queries yielded 93.75% Hit@5, 90.63% Recall@5, and 100% candidate recall at 20.
+In that run, the closed-account policy for the “shut down” paraphrase
+(`q12`) was in the candidate pool but outside the first five.
 The labels were written alongside the corpus. A held-out benchmark and
 measurements for dense retrieval and re-ranking remain separate milestones.
 

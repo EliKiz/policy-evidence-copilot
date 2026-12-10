@@ -24,12 +24,25 @@ class RetrievalBenchmarkTests(unittest.TestCase):
             sum(query["has_candidates"] for query in unanswerable),
         )
 
-    def test_rejects_a_label_pointing_to_a_missing_passage(self):
+    def test_rejects_invalid_labels_and_missing_split(self):
         corpus, labels = load_dataset()
-        labels["queries"][0]["relevant_ids"] = ["missing-passage"]
         with tempfile.TemporaryDirectory() as tmp:
             directory = Path(tmp)
             (directory / "corpus.json").write_text(json.dumps(corpus), encoding="utf-8")
-            (directory / "queries.json").write_text(json.dumps(labels), encoding="utf-8")
-            with self.assertRaisesRegex(ValueError, "Unknown relevant passage ID"):
+            query_file = directory / "queries.json"
+            missing_split = dict(labels)
+            del missing_split["split"]
+            query_file.write_text(json.dumps(missing_split), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "query split"):
                 load_dataset(directory)
+
+            relevant = labels["queries"][0]["relevant_ids"][0]
+            for ids, message in [
+                (["missing-passage"], "Unknown relevant passage ID"),
+                ([relevant, relevant], "Duplicate relevant passage ID"),
+            ]:
+                with self.subTest(message=message):
+                    labels["queries"][0]["relevant_ids"] = ids
+                    query_file.write_text(json.dumps(labels), encoding="utf-8")
+                    with self.assertRaisesRegex(ValueError, message):
+                        load_dataset(directory)

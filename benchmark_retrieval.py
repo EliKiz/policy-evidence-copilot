@@ -15,6 +15,8 @@ def load_dataset(directory=DATASET):
     labels = json.loads((directory / "queries.json").read_text(encoding="utf-8"))
     if corpus["version"] != labels["version"]:
         raise ValueError("Corpus and relevance labels must have the same version")
+    if labels.get("split") not in ("development", "held-out"):
+        raise ValueError("Specify a development or held-out query split")
 
     passages = corpus["passages"]
     passage_ids = {passage["id"] for passage in passages}
@@ -31,6 +33,8 @@ def load_dataset(directory=DATASET):
         query_ids.add(key)
         if not isinstance(relevant, list) or any(not isinstance(item, str) for item in relevant):
             raise ValueError(f"Query {key} must list its relevant passage IDs")
+        if len(set(relevant)) != len(relevant):
+            raise ValueError(f"Duplicate relevant passage ID for query {key}")
         if not set(relevant) <= passage_ids:
             raise ValueError(f"Unknown relevant passage ID for query {key}")
     if not any(query["relevant_ids"] for query in queries):
