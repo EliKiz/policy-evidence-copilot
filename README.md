@@ -58,8 +58,8 @@ in this repository. Claude Sonnet receives the diff as text with tools
 disabled. The GitHub Actions bot updates one summary comment in Conversation
 and opens inline threads in Files changed for findings on validated diff
 lines. The summary names the reviewed commit and includes findings without a
-valid inline location. A rerun on the same commit keeps its existing review
-threads and refreshes the summary link. If Claude returns an explicit approval
+valid inline location. A rerun reuses a review only if the commit and its
+structured verdict and findings match. If Claude returns an explicit approval
 with no findings, the bot submits a GitHub approval for that commit. The
 `Claude approval` check verifies the current commit and the resulting
 `APPROVED` review from the bot. A human approval, a stale approval, a skipped

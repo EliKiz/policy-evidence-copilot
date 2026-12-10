@@ -257,6 +257,8 @@ jobs:
             exit 0
           fi
           cd "$RUNNER_TEMP"
+          REVIEW_DIGEST=$(jq -cS . <<< "$REVIEW_JSON" | sha256sum | cut -d' ' -f1)
+          export REVIEW_DIGEST
           python3 -I - <<'PY'
           import html
           import json
@@ -289,12 +291,16 @@ jobs:
                   general.append(f"- **{plain(path) or 'General'}:** {body}")
 
           head = os.environ["HEAD_SHA"]
+          digest = os.environ["REVIEW_DIGEST"]
           summary = plain(review["summary"])
           approval = review["verdict"] == "approve" and not review["findings"]
           payload = {
               "commit_id": head,
               "event": "APPROVE" if approval else "COMMENT",
-              "body": f"<!-- claude-code-verdict -->\nClaude Sonnet review for {head[:12]}.\n\n{summary}",
+              "body": (
+                  f"<!-- claude-code-verdict -->\n<!-- claude-payload:{digest} -->\n"
+                  f"Claude Sonnet review for {head[:12]}.\n\n{summary}"
+              ),
               "comments": comments,
           }
           Path("review-payload.json").write_text(json.dumps(payload))
@@ -312,7 +318,8 @@ jobs:
                 | select((.body // "") | startswith($marker))] | last // {}')
           inline_failed=false
           review_url=''
-          if [[ "$(jq -r '.state // ""' <<< "$last_review")" == "$expected_state" ]]; then
+          if jq -e --arg state "$expected_state" --arg digest "<!-- claude-payload:$REVIEW_DIGEST -->" \
+              '.state == $state and ((.body // "") | contains($digest))' <<< "$last_review" > /dev/null; then
             review_url=$(jq -r '.html_url' <<< "$last_review")
           else
             current_head=$(gh api "$pr" --jq .head.sha)
@@ -382,7 +389,9 @@ jobs:
             jq -c --arg head "$HEAD_SHA" '
               [.[][] | select(.user.login == "github-actions[bot]" and .commit_id == $head)
                 | select((.body // "") | startswith("<!-- claude-code-verdict -->"))] | last // {}')
-          if ! jq -e '.state == "APPROVED"' <<< "$latest" > /dev/null; then
+          review_digest=$(jq -cS . <<< "$REVIEW_JSON" | sha256sum | cut -d' ' -f1)
+          if ! jq -e --arg digest "<!-- claude-payload:$review_digest -->" \
+              '.state == "APPROVED" and ((.body // "") | contains($digest))' <<< "$latest" > /dev/null; then
             echo "::error::The current commit has no submitted approval from the Claude workflow."
             exit 1
           fi
