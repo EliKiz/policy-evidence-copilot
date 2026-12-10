@@ -51,7 +51,8 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           endpoint="repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER"
-          read -r current_head expected_files < <(gh api "$endpoint" --jq '[.head.sha, .changed_files] | join(" ")')
+          metadata=$(gh api "$endpoint" --jq '[.head.sha, .changed_files] | join(" ")')
+          read -r current_head expected_files <<< "$metadata"
           if [[ "$current_head" != "$HEAD_SHA" ]]; then
             exit 0
           fi
