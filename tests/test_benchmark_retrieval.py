@@ -15,8 +15,17 @@ class RetrievalBenchmarkTests(unittest.TestCase):
         unanswerable = [query for query in result["queries"] if not query["relevant_ids"]]
         self.assertTrue(any(len(query["relevant_ids"]) > 1 for query in answerable))
         self.assertTrue(unanswerable)
+        query_metrics = {"hit_at_5", "recall_at_5", "reciprocal_rank_at_5"}
+        for query in answerable:
+            self.assertLessEqual(query_metrics, query.keys())
         for query in unanswerable:
-            self.assertNotIn("hit_at_5", query)
+            self.assertTrue(query_metrics.isdisjoint(query))
+        self.assertEqual(
+            result["ranking"].keys(),
+            {"hit_at_5", "recall_at_5", "mrr_at_5", "candidate_recall_at_20"},
+        )
+        for value in result["ranking"].values():
+            self.assertTrue(0.0 <= value <= 1.0)
         self.assertEqual(result["answerable_count"], len(answerable))
         self.assertEqual(result["unanswerable_count"], len(unanswerable))
         self.assertEqual(
@@ -44,5 +53,27 @@ class RetrievalBenchmarkTests(unittest.TestCase):
                 with self.subTest(message=message):
                     labels["queries"][0]["relevant_ids"] = ids
                     query_file.write_text(json.dumps(labels), encoding="utf-8")
+                    with self.assertRaisesRegex(ValueError, message):
+                        load_dataset(directory)
+
+    def test_rejects_passage_and_query_integrity_errors(self):
+        corpus, labels = load_dataset()
+        passages = corpus["passages"]
+        queries = labels["queries"]
+        cases = [
+            ({**corpus, "version": "earlier"}, labels, "same version"),
+            ({**corpus, "passages": [*passages, passages[0]]}, labels, "Duplicate passage ID"),
+            ({**corpus, "passages": passages[:5]}, labels, "more than five passages"),
+            ({**corpus, "passages": [{"id": "broken"}]}, labels, "non-empty ID and text"),
+            (corpus, {**labels, "queries": [*queries, queries[0]]}, "Duplicate query ID"),
+            (corpus, {**labels, "queries": [q for q in queries if not q["relevant_ids"]]},
+             "requires answerable queries"),
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            for case_corpus, case_labels, message in cases:
+                with self.subTest(message=message):
+                    (directory / "corpus.json").write_text(json.dumps(case_corpus), encoding="utf-8")
+                    (directory / "queries.json").write_text(json.dumps(case_labels), encoding="utf-8")
                     with self.assertRaisesRegex(ValueError, message):
                         load_dataset(directory)

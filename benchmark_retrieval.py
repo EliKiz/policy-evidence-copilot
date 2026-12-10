@@ -19,6 +19,13 @@ def load_dataset(directory=DATASET):
         raise ValueError("Specify a development or held-out query split")
 
     passages = corpus["passages"]
+    if any(
+        not isinstance(passage, dict)
+        or any(not isinstance(passage.get(field), str) or not passage[field].strip()
+               for field in ("id", "text"))
+        for passage in passages
+    ):
+        raise ValueError("Every passage needs a non-empty ID and text")
     passage_ids = {passage["id"] for passage in passages}
     if len(passage_ids) != len(passages):
         raise ValueError("Duplicate passage ID")
