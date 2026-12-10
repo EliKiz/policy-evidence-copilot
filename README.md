@@ -81,7 +81,9 @@ branch. A pull request cannot change the reviewer that reviews it. Changes to
 the reviewer apply only after they are merged. Pull request content is fetched
 through the API as data. No job checks out, installs or executes pull request
 code. The job that holds the Claude token has no GitHub permissions, and the
-jobs that write to GitHub have no Claude token.
+jobs that write to GitHub have no Claude token. The job that publishes the
+result has `contents: write`, because GitHub refuses to resolve review threads
+without it; the `master` ruleset still blocks direct pushes.
 
 **What Claude sees.** The numbered diff, the full text of changed files (up to
 80 KB in total), the pull request description, the project rules and its own earlier

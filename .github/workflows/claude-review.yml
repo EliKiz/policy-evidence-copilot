@@ -162,7 +162,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
-      contents: read
+      # GitHub refuses to resolve or reopen review threads (resolveReviewThread)
+      # without contents: write; pull-requests: write alone is not enough. This
+      # job runs only the reviewer from the default branch, never pull request
+      # code, and the master ruleset still blocks direct pushes.
+      contents: write
       pull-requests: write
       statuses: write
     steps:

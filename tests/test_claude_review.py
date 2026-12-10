@@ -1,6 +1,8 @@
 """Tests for the Claude review workflow helper in .github/claude-review/review.py."""
+import contextlib
 import datetime as dt
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
@@ -109,6 +111,15 @@ class TextTests(unittest.TestCase):
     def test_invalid_state_is_ignored(self):
         self.assertEqual(review.decode_state("<!-- claude-review-state:@@@ -->"), {})
         self.assertEqual(review.decode_state(None), {})
+
+
+class ErrorDetailTests(unittest.TestCase):
+    def test_github_errors_keep_their_message_on_one_safe_line(self):
+        detail = review.error_detail(review.GitHubError(200, "FORBIDDEN: denied\n::set-output name=x::y 100%"))
+        self.assertEqual(detail, "GitHub API error 200: FORBIDDEN: denied : :set-output name=x: :y 100%25")
+
+    def test_other_errors_give_only_their_type(self):
+        self.assertEqual(review.error_detail(KeyError("private text")), "KeyError")
 
 
 class ThreadTests(unittest.TestCase):
@@ -257,6 +268,7 @@ class FakeGitHub:
         self.reviews = []
         self.comments = []
         self.reject_review = False
+        self.refuse_resolve = False
 
     def get(self, path):
         if path == "repos/o/r/pulls/1":
@@ -310,6 +322,8 @@ class FakeGitHub:
 
     def graphql(self, query, variables):
         if "resolveReviewThread" in query and "unresolve" not in query:
+            if self.refuse_resolve:
+                raise review.GitHubError(200, "FORBIDDEN: Resource not accessible by integration")
             self.threads[variables["id"]].update(isResolved=True, resolvedBy={"login": "github-actions"})
             return {}
         if "unresolveReviewThread" in query:
@@ -406,6 +420,28 @@ class FlowTests(unittest.TestCase):
                          "failure")
         self.assertFalse(gh.threads["T1"]["isResolved"])
         self.assertIn("only a maintainer", gh.replies[0])
+
+    def test_refused_resolve_leaves_no_reply_and_ends_in_an_error_status(self):
+        gh = FakeGitHub(files=self.files(), contents={}, threads=[thread_node("T1", blocking("Old bug."))])
+        gh.refuse_resolve = True
+        ctx = make_context(gh)
+        review.prepare(ctx, self.out, NOW)
+        plan = json.loads((self.out / "plan.json").read_text())
+        raw = {"summary": "s", "prior": [{"id": "P1", "status": "fixed", "note": ""}], "findings": []}
+        with self.assertRaises(review.GitHubError):
+            review.publish(ctx, mode="review", head=HEAD, plan=plan, raw=raw, review_ok=True)
+        self.assertEqual(gh.replies, [])
+        self.assertFalse(gh.threads["T1"]["isResolved"])
+
+        output = io.StringIO()
+        with mock.patch.object(review, "context_from_env", return_value=ctx), \
+                mock.patch.object(review, "publish", side_effect=review.GitHubError(
+                    200, "FORBIDDEN: Resource not accessible by integration")), \
+                contextlib.redirect_stdout(output):
+            self.assertEqual(review.main(["publish", "--mode", "verdict"]), 1)
+        self.assertIn("publish failed: GitHub API error 200: FORBIDDEN: Resource not accessible",
+                      output.getvalue())
+        self.assertEqual(gh.statuses[-1]["state"], "error")
 
     def test_rejected_review_falls_back_to_single_comments(self):
         gh = FakeGitHub(files=self.files(), contents={})
