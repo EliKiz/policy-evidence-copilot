@@ -306,8 +306,10 @@ jobs:
           if jq -e '.event == "APPROVE"' review-payload.json > /dev/null; then
             expected_state='APPROVED'
           fi
-          last_review=$(gh api "$pr/reviews" --paginate --slurp \
-            --jq "[.[][] | select(.user.login == \"github-actions[bot]\" and .commit_id == \"$HEAD_SHA\") | select(.body | startswith(\"$review_marker\"))] | last // {}")
+          last_review=$(gh api "$pr/reviews" --paginate --slurp |
+            jq -c --arg head "$HEAD_SHA" --arg marker "$review_marker" '
+              [.[][] | select(.user.login == "github-actions[bot]" and .commit_id == $head)
+                | select((.body // "") | startswith($marker))] | last // {}')
           inline_failed=false
           review_url=''
           if [[ "$(jq -r '.state // ""' <<< "$last_review")" == "$expected_state" ]]; then
@@ -376,8 +378,10 @@ jobs:
             echo "::error::The pull request has a new commit and needs a fresh Claude approval."
             exit 1
           fi
-          latest=$(gh api "$pr/reviews" --paginate --slurp \
-            --jq "[.[][] | select(.user.login == \"github-actions[bot]\" and .commit_id == \"$HEAD_SHA\") | select(.body | startswith(\"<!-- claude-code-verdict -->\"))] | last // {}")
+          latest=$(gh api "$pr/reviews" --paginate --slurp |
+            jq -c --arg head "$HEAD_SHA" '
+              [.[][] | select(.user.login == "github-actions[bot]" and .commit_id == $head)
+                | select((.body // "") | startswith("<!-- claude-code-verdict -->"))] | last // {}')
           if ! jq -e '.state == "APPROVED"' <<< "$latest" > /dev/null; then
             echo "::error::The current commit has no submitted approval from the Claude workflow."
             exit 1
