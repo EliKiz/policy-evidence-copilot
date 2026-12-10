@@ -1,0 +1,998 @@
+#!/usr/bin/env python3
+"""Independent Claude review for pull requests.
+
+The workflow runs this script from the default branch, under
+pull_request_target or workflow_dispatch, so a pull request cannot change its
+own reviewer. Pull request content is fetched through the GitHub API and is
+only ever handled as data: nothing from the pull request is checked out,
+imported or executed. Never print pull request content to the job log either,
+because the runner parses workflow commands from stdout.
+
+Subcommands:
+  prepare  Build the model input, record the attempt and set a pending status.
+  publish  Apply the model's review to the review threads, update the summary
+           comment and set the final commit status.
+
+Environment: GH_TOKEN, GITHUB_REPOSITORY, GITHUB_REPOSITORY_OWNER,
+GITHUB_EVENT_NAME, PR_NUMBER, and for prepare EVENT_HEAD_SHA,
+TRIGGERING_ACTOR, CLAUDE_CONFIGURED, REVIEW_MODEL, OUTSIDER_DAILY_LIMIT; for
+publish HEAD_SHA.
+"""
+from __future__ import annotations
+
+import argparse
+import base64
+import dataclasses
+import datetime as dt
+import html
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import sys
+import time
+from typing import Callable, Iterable
+import urllib.error
+import urllib.parse
+import urllib.request
+
+STATUS_CONTEXT = "Claude review"
+SUMMARY_MARKER = "<!-- claude-diff-review -->"
+INLINE_REVIEW_MARKER = "<!-- claude-inline-review -->"
+# Reviews posted by earlier versions of this workflow, before findings carried a severity.
+LEGACY_REVIEW_MARKERS = (INLINE_REVIEW_MARKER, "<!-- claude-code-verdict -->")
+STATE_RE = re.compile(r"<!-- claude-review-state:([A-Za-z0-9+/=]*) -->")
+FINDING_RE = re.compile(r"\A<!-- claude-finding severity=(blocking|important) -->\s*")
+LABEL_RE = re.compile(r"\A\*\*(?:Blocking|Important):\*\*\s*")
+HUNK_RE = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
+MODEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+SUMMARY_AUTHOR = "github-actions[bot]"
+BOT_LOGINS = frozenset({"github-actions", "github-actions[bot]"})
+TRUSTED_ASSOCIATIONS = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
+MAINTAINER_PERMISSIONS = frozenset({"admin", "maintain", "write"})
+SEVERITIES = ("blocking", "important")
+PRIOR_STATUSES = ("open", "fixed", "withdrawn")
+ACTIVE_STATES = ("open", "reopen")
+DEFAULT_MODEL = "sonnet"
+DEFAULT_OUTSIDER_DAILY_LIMIT = 5
+
+MAX_FILES = 3000
+MAX_DIFF_BYTES = 96_000
+MAX_CONTEXT_BYTES = 80_000
+MAX_CONTEXT_FILE_BYTES = 40_000
+MAX_DESCRIPTION_CHARS = 3_000
+MAX_PRIOR = 30
+MAX_REPLIES = 5
+MAX_REPLY_CHARS = 800
+MAX_FINDINGS = 5
+MAX_SUMMARY_CHARS = 1_500
+MAX_BODY_CHARS = 1_500
+MAX_NOTE_CHARS = 400
+MAX_STATE_CALLS = 50
+
+HERE = Path(__file__).resolve().parent
+
+
+class GitHubError(Exception):
+    def __init__(self, status: int, message: str):
+        super().__init__(f"GitHub API error {status}: {message}")
+        self.status = status
+
+
+class Stop(Exception):
+    """Ends a run before the model call with an error status and a note in the summary."""
+
+    def __init__(self, description: str, note: str):
+        super().__init__(description)
+        self.description = description
+        self.note = note
+
+
+# --------------------------------------------------------------------------
+# Text helpers
+
+
+def clip(text: str, limit: int) -> str:
+    text = str(text)
+    return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
+
+
+def plain(text: str) -> str:
+    """Render untrusted text inert in GitHub Markdown.
+
+    The result is one line with no mentions, autolinks, HTML or Markdown
+    structure, so model output cannot notify people or hide content.
+    """
+    text = " ".join(str(text).split())
+    text = text.replace("@", "@​").replace("://", ":​//").replace("www.", "www.​")
+    return re.sub(r"([\\`*_\[\]~|])", r"\\\1", html.escape(text, quote=False))
+
+
+def unplain(text: str) -> str:
+    """Reverse plain() for text the bot posted earlier, for prompts and quotes."""
+    text = re.sub(r"\\([\\`*_\[\]~|])", r"\1", str(text))
+    return html.unescape(text).replace("​", "")
+
+
+def plural(count: int, noun: str) -> str:
+    return f"{count} {noun}{'' if count == 1 else 's'}"
+
+
+def encode_state(state: dict) -> str:
+    data = json.dumps(state, sort_keys=True, separators=(",", ":"))
+    return f"<!-- claude-review-state:{base64.b64encode(data.encode()).decode()} -->"
+
+
+def decode_state(body: str | None) -> dict:
+    match = STATE_RE.search(body or "")
+    if not match:
+        return {}
+    try:
+        value = json.loads(base64.b64decode(match.group(1), validate=True))
+    except ValueError:
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+# --------------------------------------------------------------------------
+# Numbered diff
+
+
+@dataclasses.dataclass
+class Diff:
+    text: str
+    anchors: dict[str, list[int]]  # path -> new-side lines visible in the diff
+    paths: list[str]  # files shown in the diff
+    unreviewable: list[str]  # changed files without a complete text patch
+    unchanged: list[str]  # renames and mode changes without text changes
+
+
+def number_diff(files: Iterable[dict]) -> Diff:
+    lines: list[str] = []
+    anchors: dict[str, list[int]] = {}
+    paths: list[str] = []
+    unreviewable: list[str] = []
+    unchanged: list[str] = []
+    for file in files:
+        path = file["filename"]
+        patch = file.get("patch")
+        if not patch:
+            (unchanged if not file.get("changes") else unreviewable).append(path)
+            continue
+        rows = patch.split("\n")
+        added = sum(row.startswith("+") for row in rows)
+        removed = sum(row.startswith("-") for row in rows)
+        if added != file.get("additions") or removed != file.get("deletions"):
+            # GitHub truncates very large patches without saying so.
+            unreviewable.append(path)
+            continue
+        header = f"FILE {json.dumps(path, ensure_ascii=False)} ({file.get('status', 'modified')}, +{added} -{removed})"
+        if file.get("previous_filename"):
+            header += f", renamed from {json.dumps(file['previous_filename'], ensure_ascii=False)}"
+        lines.append(header)
+        visible: list[int] = []
+        number = None
+        for row in rows:
+            hunk = HUNK_RE.match(row)
+            if hunk:
+                number = int(hunk.group(1))
+                lines.append(row)
+            elif number is not None and row[:1] in ("+", " "):
+                lines.append(f"{row[0]} L{number} | {row[1:]}")
+                visible.append(number)
+                number += 1
+            else:
+                # Removed lines and "\ No newline at end of file" have no new-side number.
+                lines.append(row)
+        lines.append("")
+        paths.append(path)
+        if visible:
+            anchors[path] = visible
+    return Diff("\n".join(lines), anchors, paths, unreviewable, unchanged)
+
+
+# --------------------------------------------------------------------------
+# Review threads
+
+
+THREADS_QUERY = """
+query($owner: String!, $name: String!, $number: Int!, $cursor: String) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      reviewThreads(first: 50, after: $cursor) {
+        pageInfo { hasNextPage endCursor }
+        nodes {
+          id isResolved isOutdated path line
+          resolvedBy { login }
+          comments(first: 20) {
+            nodes { databaseId url body author { login } pullRequestReview { body } }
+          }
+        }
+      }
+    }
+  }
+}
+"""
+RESOLVE_MUTATION = "mutation($id: ID!) { resolveReviewThread(input: {threadId: $id}) { thread { id } } }"
+UNRESOLVE_MUTATION = "mutation($id: ID!) { unresolveReviewThread(input: {threadId: $id}) { thread { id } } }"
+
+
+@dataclasses.dataclass
+class Thread:
+    id: str
+    path: str
+    line: int | None
+    outdated: bool
+    resolved: bool
+    resolved_by: str
+    severity: str
+    text: str  # the finding, as posted (Markdown-escaped)
+    raw_body: str  # the first comment exactly as posted
+    url: str
+    comment_id: int
+    replies: list[tuple[str, str]]
+
+
+def parse_threads(nodes: Iterable[dict]) -> list[Thread]:
+    """Keep the threads this reviewer opened, including ones from before severities."""
+    threads = []
+    for node in nodes:
+        comments = (node.get("comments") or {}).get("nodes") or []
+        if not comments:
+            continue
+        first = comments[0]
+        if ((first.get("author") or {}).get("login") or "") not in BOT_LOGINS:
+            continue
+        body = first.get("body") or ""
+        match = FINDING_RE.match(body)
+        if match:
+            severity, text = match.group(1), body[match.end():]
+        elif ((first.get("pullRequestReview") or {}).get("body") or "").startswith(LEGACY_REVIEW_MARKERS):
+            severity, text = "important", body  # posted before severities existed
+        else:
+            continue
+        threads.append(Thread(
+            id=node["id"],
+            path=node.get("path") or "",
+            line=node.get("line"),
+            outdated=bool(node.get("isOutdated")),
+            resolved=bool(node.get("isResolved")),
+            resolved_by=((node.get("resolvedBy") or {}).get("login") or ""),
+            severity=severity,
+            text=LABEL_RE.sub("", text.strip()),
+            raw_body=body,
+            url=first.get("url") or "",
+            comment_id=int(first.get("databaseId") or 0),
+            replies=[
+                (((c.get("author") or {}).get("login") or "ghost"), c.get("body") or "")
+                for c in comments[1:]
+            ],
+        ))
+    return threads
+
+
+def thread_state(thread: Thread, is_maintainer: Callable[[str], bool]) -> str:
+    """open, reopen (author resolved a blocking finding), closed, dismissed or author-resolved."""
+    if not thread.resolved:
+        return "open"
+    if thread.resolved_by in BOT_LOGINS:
+        return "closed"
+    if thread.resolved_by and is_maintainer(thread.resolved_by):
+        return "dismissed"
+    return "reopen" if thread.severity == "blocking" else "author-resolved"
+
+
+def select_priors(threads: list[Thread], is_maintainer) -> list[tuple[str, Thread, str]]:
+    active, settled = [], []
+    for thread in threads:
+        state = thread_state(thread, is_maintainer)
+        (active if state in ACTIVE_STATES else settled).append((thread, state))
+    chosen = active[:MAX_PRIOR] + settled[: max(0, MAX_PRIOR - len(active))]
+    return [(f"P{index}", thread, state) for index, (thread, state) in enumerate(chosen, 1)]
+
+
+# --------------------------------------------------------------------------
+# Prompt
+
+
+STATE_TEXT = {
+    "open": "open",
+    "reopen": "open (the author resolved it, but only a maintainer can dismiss a blocking finding)",
+    "closed": "closed by an earlier review as fixed or withdrawn",
+    "dismissed": "dismissed by a maintainer",
+    "author-resolved": "resolved by the author",
+}
+
+
+def render_priors(priors: list[tuple[str, Thread, str]]) -> str:
+    blocks = []
+    for pid, thread, state in priors:
+        where = thread.path or "general"
+        if thread.line:
+            where += f" line {thread.line}"
+        if thread.outdated:
+            where += " (outdated: the code changed since)"
+        lines = [f"{pid} · {thread.severity} · {STATE_TEXT[state]} · {where}", f"Finding: {unplain(thread.text)}"]
+        replies = thread.replies[-MAX_REPLIES:]
+        if replies:
+            lines.append("Replies:")
+            lines += [f"- {login}: {' '.join(clip(body, MAX_REPLY_CHARS).split())}" for login, body in replies]
+        blocks.append("\n".join(lines))
+    return "\n\n".join(blocks)
+
+
+def render_context(context: list[tuple[str, str]]) -> str:
+    blocks = []
+    for path, text in context:
+        numbered = "\n".join(f"L{index} | {line}" for index, line in enumerate(text.split("\n"), 1))
+        blocks.append(f"FILE {json.dumps(path, ensure_ascii=False)}\n{numbered}")
+    return "\n\n".join(blocks)
+
+
+def render_limits(diff: Diff, skipped_context: list[str]) -> str:
+    notes = ["Nothing from this pull request was executed. You see text only."]
+    if diff.unreviewable:
+        notes.append("GitHub returned no complete text patch for these changed files, so they are not shown: "
+                     + ", ".join(json.dumps(p, ensure_ascii=False) for p in diff.unreviewable))
+    if diff.unchanged:
+        notes.append("Renamed or mode-only changes without text changes: "
+                     + ", ".join(json.dumps(p, ensure_ascii=False) for p in diff.unchanged))
+    if skipped_context:
+        notes.append("Full text not included for: " + ", ".join(skipped_context))
+    return "\n".join(notes)
+
+
+def build_prompt(*, repo: str, pr: dict, diff: Diff, context, skipped_context, priors, rules: str,
+                 boundary: str) -> str:
+    def block(name: str, content: str, trust: str = "untrusted") -> str:
+        return f"<<{name} {trust} {boundary}>>\n{content.rstrip()}\n<<end {name} {boundary}>>"
+
+    description = f"Title: {pr.get('title') or ''}\n\n{pr.get('body') or ''}"
+    return "\n\n".join([
+        f"Review pull request #{pr['number']} in {repo}.",
+        f"Author: {pr['user']['login']} ({pr.get('author_association') or 'NONE'}). "
+        f"Base branch: {pr['base']['ref']}. Head commit: {pr['head']['sha']}.",
+        block("project_rules", rules, "trusted"),
+        block("review_limits", render_limits(diff, skipped_context), "trusted"),
+        block("pull_request_description", clip(description, MAX_DESCRIPTION_CHARS)),
+        block("prior_findings", render_priors(priors) or "None."),
+        block("changed_files_at_head", render_context(context) or "None available."),
+        block("numbered_diff", diff.text),
+    ]) + "\n"
+
+
+# --------------------------------------------------------------------------
+# Model output
+
+
+@dataclasses.dataclass
+class Finding:
+    path: str
+    line: int
+    severity: str
+    body: str
+    placement: str = "general"  # line, file or general
+    downgraded: bool = False
+
+    def as_dict(self) -> dict:
+        return dataclasses.asdict(self)
+
+
+def parse_review(raw, *, open_ids: set[str], diff_paths: set[str], anchors: dict[str, set[int]]):
+    """Validate the model's JSON. Returns (summary, prior statuses, findings)."""
+    if not isinstance(raw, dict):
+        raise ValueError("Claude returned no structured review.")
+    summary = raw.get("summary")
+    if not isinstance(summary, str) or not summary.strip():
+        raise ValueError("Claude returned an empty summary.")
+    statuses: dict[str, tuple[str, str]] = {}
+    for item in raw.get("prior") if isinstance(raw.get("prior"), list) else []:
+        if not isinstance(item, dict):
+            continue
+        pid, status, note = item.get("id"), item.get("status"), item.get("note")
+        if pid in open_ids and status in PRIOR_STATUSES and pid not in statuses:
+            statuses[pid] = (status, clip(note.strip(), MAX_NOTE_CHARS) if isinstance(note, str) else "")
+    findings: list[Finding] = []
+    seen = set()
+    for item in raw.get("findings") if isinstance(raw.get("findings"), list) else []:
+        if len(findings) >= MAX_FINDINGS:
+            break
+        if not isinstance(item, dict) or not isinstance(item.get("body"), str) or not item["body"].strip():
+            continue
+        path = item.get("path") if isinstance(item.get("path"), str) else ""
+        line = item.get("line")
+        line = line if isinstance(line, int) and not isinstance(line, bool) and 0 < line < 10**8 else 0
+        severity = item.get("severity") if item.get("severity") in SEVERITIES else "important"
+        key = (path, line, " ".join(item["body"].split()))
+        if key in seen:
+            continue
+        seen.add(key)
+        finding = Finding(path, line, severity, clip(item["body"].strip(), MAX_BODY_CHARS))
+        if line and line in anchors.get(path, ()):
+            finding.placement = "line"
+        elif path in diff_paths:
+            finding.placement = "file"
+        elif severity == "blocking":
+            # Without a thread nobody could dismiss it, so it cannot gate the merge.
+            finding.severity, finding.downgraded = "important", True
+        findings.append(finding)
+    findings.sort(key=lambda f: SEVERITIES.index(f.severity))
+    return clip(summary.strip(), MAX_SUMMARY_CHARS), statuses, findings
+
+
+def finding_comment(finding: Finding) -> str:
+    return (f"<!-- claude-finding severity={finding.severity} -->\n"
+            f"**{finding.severity.capitalize()}:** {plain(finding.body)}")
+
+
+# --------------------------------------------------------------------------
+# Verdict and summary
+
+
+def decide(open_threads: list[Thread], report: dict) -> tuple[str, str]:
+    blocking = sum(t.severity == "blocking" for t in open_threads)
+    blocking += sum(f.get("severity") == "blocking" for f in report.get("unposted", []))
+    unreviewable = report.get("unreviewable", [])
+    problems = []
+    if blocking:
+        problems.append(f"{plural(blocking, 'blocking finding')} open")
+    if unreviewable:
+        problems.append(f"{plural(len(unreviewable), 'changed file')} not reviewed")
+    if problems:
+        return "failure", "; ".join(problems)
+    other = sum(t.severity != "blocking" for t in open_threads)
+    return "success", "No blocking findings" + (f"; {other} other open" if other else "")
+
+
+def finding_line(severity: str, where: str, text: str, url: str = "") -> str:
+    line = f"- **{severity.capitalize()}** · {plain(where)} · {plain(clip(text, 220))}"
+    return line + (f" ([thread]({url}))" if url.startswith("https://") else "")
+
+
+def render_summary(*, head: str, model: str, title: str, lead: str, report: dict | None,
+                   open_threads: list[Thread], state: dict) -> str:
+    parts = [f"{SUMMARY_MARKER}\n### Claude review: {title}", lead]
+    if report:
+        parts.append(plain(report.get("summary", "")))
+        if open_threads:
+            items = []
+            for thread in sorted(open_threads, key=lambda t: SEVERITIES.index(t.severity)):
+                where = thread.path or "general"
+                if thread.line:
+                    where += f":{thread.line}"
+                elif thread.outdated:
+                    where += " (outdated)"
+                items.append(finding_line(thread.severity, where, unplain(thread.text), thread.url))
+            parts.append("**Open findings**\n" + "\n".join(items))
+        changes = report.get("round", {})
+        counts = [plural(changes[key], f"{key} finding") for key in ("fixed", "withdrawn", "reopened")
+                  if changes.get(key)]
+        if counts:
+            parts.append("**This review:** " + ", ".join(counts) + ".")
+        for item in changes.get("withdrawn_blocking", []):
+            parts.append(finding_line("withdrawn blocking", item.get("path") or "general", item.get("note") or ""))
+        if report.get("general"):
+            items = [finding_line(f["severity"], "general", f["body"]) + (
+                " (reported as blocking without a changed file to attach it to)" if f.get("downgraded") else "")
+                for f in report["general"]]
+            parts.append("**Not tied to a changed file**\n" + "\n".join(items))
+        if report.get("unposted"):
+            items = [finding_line(f["severity"], f"{f['path']}:{f['line']}" if f["line"] else f["path"], f["body"])
+                     for f in report["unposted"]]
+            parts.append("**GitHub rejected these locations**\n" + "\n".join(items))
+        if report.get("unreviewable"):
+            parts.append("**Not reviewed:** " + ", ".join(plain(p) for p in report["unreviewable"])
+                         + ". GitHub returned no complete text patch, so a maintainer must review these files.")
+    parts.append("<sub>Maintainers: resolve a thread to dismiss a finding, then re-run this workflow to refresh "
+                 "the verdict. Run the workflow manually with the pull request number for a fresh review.</sub>")
+    return "\n\n".join(p for p in parts if p) + "\n" + encode_state(state)
+
+
+# --------------------------------------------------------------------------
+# GitHub access
+
+
+class GitHub:
+    def __init__(self, token: str, api_url: str, graphql_url: str):
+        self.token = token
+        self.api_url = api_url.rstrip("/")
+        self.graphql_url = graphql_url
+
+    def _request(self, method: str, path: str, body=None, accept: str = "application/vnd.github+json") -> bytes:
+        url = path if path.startswith("https://") else f"{self.api_url}/{path.lstrip('/')}"
+        data = None if body is None else json.dumps(body).encode()
+        headers = {
+            "Authorization": f"Bearer {self.token}",
+            "Accept": accept,
+            "X-GitHub-Api-Version": "2022-11-28",
+            "User-Agent": "claude-review-workflow",
+        }
+        if data is not None:
+            headers["Content-Type"] = "application/json"
+        attempts = 3 if method == "GET" else 1
+        for attempt in range(attempts):
+            request = urllib.request.Request(url, data=data, headers=headers, method=method)
+            try:
+                with urllib.request.urlopen(request, timeout=30) as response:
+                    return response.read()
+            except urllib.error.HTTPError as error:
+                if error.code >= 500 and attempt + 1 < attempts:
+                    time.sleep(2 * (attempt + 1))
+                    continue
+                raise GitHubError(error.code, error.read(300).decode("utf-8", "replace")) from None
+            except urllib.error.URLError as error:
+                if attempt + 1 < attempts:
+                    time.sleep(2 * (attempt + 1))
+                    continue
+                raise GitHubError(0, str(error.reason)) from None
+        raise AssertionError("unreachable")
+
+    def get(self, path: str):
+        return json.loads(self._request("GET", path))
+
+    def raw(self, path: str) -> bytes:
+        return self._request("GET", path, accept="application/vnd.github.raw+json")
+
+    def paginate(self, path: str, max_pages: int = 50) -> list:
+        items = []
+        separator = "&" if "?" in path else "?"
+        for page in range(1, max_pages + 1):
+            batch = self.get(f"{path}{separator}per_page=100&page={page}")
+            items.extend(batch)
+            if len(batch) < 100:
+                return items
+        raise GitHubError(0, "too many result pages")
+
+    def post(self, path: str, body: dict):
+        return json.loads(self._request("POST", path, body) or b"null")
+
+    def patch(self, path: str, body: dict):
+        return json.loads(self._request("PATCH", path, body) or b"null")
+
+    def graphql(self, query: str, variables: dict) -> dict:
+        result = json.loads(self._request("POST", self.graphql_url, {"query": query, "variables": variables}))
+        if result.get("errors"):
+            raise GitHubError(200, "; ".join(str(e.get("message", "")) for e in result["errors"])[:300])
+        return result["data"]
+
+
+@dataclasses.dataclass
+class Context:
+    gh: GitHub
+    repo: str
+    owner: str
+    number: int
+    run_url: str
+    _maintainers: dict = dataclasses.field(default_factory=dict)
+
+    @property
+    def pr_path(self) -> str:
+        return f"repos/{self.repo}/pulls/{self.number}"
+
+    def is_maintainer(self, login: str) -> bool:
+        if not login or login in BOT_LOGINS:
+            return False
+        if login.lower() == self.owner.lower():
+            return True
+        if login not in self._maintainers:
+            try:
+                answer = self.gh.get(f"repos/{self.repo}/collaborators/{urllib.parse.quote(login)}/permission")
+                allowed = (answer.get("permission") in MAINTAINER_PERMISSIONS
+                           or answer.get("role_name") in MAINTAINER_PERMISSIONS)
+            except GitHubError:
+                allowed = False
+            self._maintainers[login] = allowed
+        return self._maintainers[login]
+
+    def fetch_threads(self) -> list[Thread]:
+        owner, name = self.repo.split("/", 1)
+        nodes, cursor = [], None
+        for _ in range(20):
+            data = self.gh.graphql(THREADS_QUERY, {"owner": owner, "name": name, "number": self.number,
+                                                   "cursor": cursor})
+            connection = data["repository"]["pullRequest"]["reviewThreads"]
+            nodes.extend(connection["nodes"])
+            if not connection["pageInfo"]["hasNextPage"]:
+                break
+            cursor = connection["pageInfo"]["endCursor"]
+        return parse_threads(nodes)
+
+    def find_summary(self) -> dict | None:
+        for comment in self.gh.paginate(f"repos/{self.repo}/issues/{self.number}/comments"):
+            if ((comment.get("user") or {}).get("login") == SUMMARY_AUTHOR
+                    and (comment.get("body") or "").startswith(SUMMARY_MARKER + "\n")):
+                return comment
+        return None
+
+    def write_summary(self, existing: dict | None, body: str) -> str:
+        if existing:
+            return self.gh.patch(f"repos/{self.repo}/issues/comments/{existing['id']}", {"body": body})["html_url"]
+        return self.gh.post(f"repos/{self.repo}/issues/{self.number}/comments", {"body": body})["html_url"]
+
+    def set_status(self, sha: str, state: str, description: str, target_url: str = "") -> None:
+        body = {"state": state, "context": STATUS_CONTEXT, "description": clip(description, 140)}
+        if target_url.startswith("https://"):
+            body["target_url"] = target_url
+        self.gh.post(f"repos/{self.repo}/statuses/{sha}", body)
+
+    def reply(self, thread: Thread, text: str) -> None:
+        self.gh.post(f"{self.pr_path}/comments/{thread.comment_id}/replies", {"body": text})
+
+    def resolve(self, thread: Thread) -> None:
+        self.gh.graphql(RESOLVE_MUTATION, {"id": thread.id})
+
+    def unresolve(self, thread: Thread) -> None:
+        self.gh.graphql(UNRESOLVE_MUTATION, {"id": thread.id})
+
+
+def context_from_env() -> Context:
+    try:
+        number = int(os.environ.get("PR_NUMBER", ""))
+    except ValueError:
+        raise SystemExit("PR_NUMBER must be a pull request number.") from None
+    if number <= 0:
+        raise SystemExit("PR_NUMBER must be a pull request number.")
+    repo = os.environ["GITHUB_REPOSITORY"]
+    server = os.environ.get("GITHUB_SERVER_URL", "https://github.com")
+    gh = GitHub(os.environ["GH_TOKEN"], os.environ.get("GITHUB_API_URL", "https://api.github.com"),
+                os.environ.get("GITHUB_GRAPHQL_URL", "https://api.github.com/graphql"))
+    return Context(gh, repo, os.environ.get("GITHUB_REPOSITORY_OWNER") or repo.split("/")[0], number,
+                   f"{server}/{repo}/actions/runs/{os.environ.get('GITHUB_RUN_ID', '')}")
+
+
+def set_outputs(**values: str) -> None:
+    path = os.environ.get("GITHUB_OUTPUT")
+    if not path:
+        return
+    with open(path, "a", encoding="utf-8") as handle:
+        for key, value in values.items():
+            handle.write(f"{key}={value}\n")
+
+
+def log(message: str) -> None:
+    # Only fixed text and numbers reach the log; see the module docstring.
+    print(message, flush=True)
+
+
+# --------------------------------------------------------------------------
+# prepare
+
+
+def recent_calls(calls, now: dt.datetime) -> list[str]:
+    recent = []
+    for value in calls if isinstance(calls, list) else []:
+        try:
+            moment = dt.datetime.fromisoformat(value)
+        except (TypeError, ValueError):
+            continue
+        if moment.tzinfo is not None and dt.timedelta(0) <= now - moment < dt.timedelta(hours=24):
+            recent.append(value)
+    return recent[-MAX_STATE_CALLS:]
+
+
+def outsider_limit_reached(*, association: str, event: str, actor_is_maintainer: bool,
+                           recent: list[str], limit: int) -> bool:
+    if event == "workflow_dispatch" or association in TRUSTED_ASSOCIATIONS or actor_is_maintainer:
+        return False
+    return len(recent) >= limit
+
+
+def review_model() -> str:
+    model = (os.environ.get("REVIEW_MODEL") or "").strip() or DEFAULT_MODEL
+    if not MODEL_RE.match(model):
+        raise SystemExit("The CLAUDE_REVIEW_MODEL variable is not a valid model name.")
+    return model
+
+
+def outsider_daily_limit() -> int:
+    value = (os.environ.get("OUTSIDER_DAILY_LIMIT") or "").strip()
+    try:
+        return max(0, int(value)) if value else DEFAULT_OUTSIDER_DAILY_LIMIT
+    except ValueError:
+        raise SystemExit("The CLAUDE_REVIEW_OUTSIDER_DAILY_LIMIT variable must be a whole number.") from None
+
+
+def fetch_context(ctx: Context, head: str, files: list[dict], diff: Diff):
+    context, skipped, budget = [], [], MAX_CONTEXT_BYTES
+    shown = set(diff.paths)
+    for file in files:
+        path = file["filename"]
+        if path not in shown or file.get("status") == "removed":
+            continue
+        label = json.dumps(path, ensure_ascii=False)
+        try:
+            data = ctx.gh.raw(f"repos/{ctx.repo}/contents/{urllib.parse.quote(path)}?ref={head}")
+        except GitHubError:
+            skipped.append(f"{label} (not available)")
+            continue
+        if len(data) > min(MAX_CONTEXT_FILE_BYTES, budget):
+            skipped.append(f"{label} (too large)")
+            continue
+        try:
+            text = data.decode("utf-8")
+        except UnicodeDecodeError:
+            skipped.append(f"{label} (not UTF-8 text)")
+            continue
+        context.append((path, text))
+        budget -= len(data)
+    return context, skipped
+
+
+def prepare(ctx: Context, out_dir: Path, now: dt.datetime) -> str:
+    """Returns the mode for the next jobs: review, verdict or stop."""
+    event = os.environ.get("GITHUB_EVENT_NAME", "")
+    pr = ctx.gh.get(ctx.pr_path)
+    head = pr["head"]["sha"]
+    set_outputs(head_sha=head)
+    if event == "pull_request_target" and head != os.environ.get("EVENT_HEAD_SHA"):
+        log("A newer commit exists. Its own run reviews it.")
+        return "stop"
+    if pr.get("state") != "open":
+        log("The pull request is closed.")
+        return "stop"
+    model = review_model()
+    set_outputs(model=model)
+    summary = ctx.find_summary()
+    state = decode_state(summary and summary.get("body"))
+    if event != "workflow_dispatch" and state.get("reviewed_sha") == head:
+        ctx.set_status(head, "pending", "Refreshing the verdict from review threads", ctx.run_url)
+        return "verdict"
+
+    try:
+        if os.environ.get("CLAUDE_CONFIGURED") != "true":
+            raise Stop("Claude is not configured",
+                       "Add the CLAUDE_CODE_OAUTH_TOKEN Actions secret, then re-run this workflow.")
+        recent = recent_calls(state.get("model_calls"), now)
+        actor = os.environ.get("TRIGGERING_ACTOR", "")
+        if outsider_limit_reached(association=pr.get("author_association") or "NONE", event=event,
+                                  actor_is_maintainer=ctx.is_maintainer(actor), recent=recent,
+                                  limit=outsider_daily_limit()):
+            raise Stop("Daily review limit reached for this pull request",
+                       "Automatic reviews of contributor pull requests are limited per day. A maintainer "
+                       "can re-run this workflow to review the latest commit.")
+        if pr["changed_files"] > MAX_FILES:
+            raise Stop("Too many changed files to review",
+                       f"GitHub cannot list more than {MAX_FILES} changed files. Split the pull request.")
+        files = ctx.gh.paginate(f"{ctx.pr_path}/files")
+        if len(files) != pr["changed_files"]:
+            raise Stop("GitHub returned an incomplete file list", "Re-run this workflow.")
+        diff = number_diff(files)
+        if len(diff.text.encode()) > MAX_DIFF_BYTES:
+            raise Stop("Diff too large to review",
+                       f"The numbered diff is larger than {MAX_DIFF_BYTES:,} bytes. Split the pull request.")
+    except Stop as error:
+        body = render_summary(head=head, model=model, title="not completed",
+                              lead=f"{error.description}. {error.note} Commit `{head}`.",
+                              report=None, open_threads=[], state=state)
+        ctx.set_status(head, "error", error.description, ctx.write_summary(summary, body))
+        return "stop"
+
+    if not diff.paths:
+        # Nothing for the model to read. The verdict still depends on open threads.
+        state.update(reviewed_sha=head, model=model, report={
+            "summary": "This commit has no text changes to review.", "unreviewable": diff.unreviewable})
+        body = render_summary(head=head, model=model, title="in progress",
+                              lead=f"Refreshing the verdict for commit `{head}`.", report=None,
+                              open_threads=[], state=state)
+        ctx.set_status(head, "pending", "Refreshing the verdict from review threads",
+                       ctx.write_summary(summary, body))
+        return "verdict"
+
+    threads = ctx.fetch_threads()
+    priors = select_priors(threads, ctx.is_maintainer)
+    context, skipped = fetch_context(ctx, head, files, diff)
+    prompt = build_prompt(repo=ctx.repo, pr=pr, diff=diff, context=context, skipped_context=skipped,
+                          priors=priors, rules=(HERE / "rules.md").read_text(encoding="utf-8"),
+                          boundary=secrets.token_hex(8))
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / "prompt.txt").write_text(prompt, encoding="utf-8")
+    (out_dir / "instructions.md").write_text((HERE / "instructions.md").read_text(encoding="utf-8"),
+                                             encoding="utf-8")
+    (out_dir / "schema.json").write_text((HERE / "schema.json").read_text(encoding="utf-8"), encoding="utf-8")
+    plan = {
+        "head_sha": head,
+        "model": model,
+        "anchors": diff.anchors,
+        "paths": diff.paths,
+        "unreviewable": diff.unreviewable,
+        "prior_ids": {pid: thread.id for pid, thread, thread_status in priors if thread_status in ACTIVE_STATES},
+    }
+    (out_dir / "plan.json").write_text(json.dumps(plan), encoding="utf-8")
+
+    # Count the attempt before calling the model, so cancelled runs count too.
+    state["model_calls"] = recent + [now.isoformat(timespec="seconds")]
+    body = render_summary(head=head, model=model, title="in progress", lead=(
+        f"Reviewing commit `{head}` with model `{model}`. Earlier findings stay in their threads."),
+        report=None, open_threads=[], state=state)
+    url = ctx.write_summary(summary, body)
+    ctx.set_status(head, "pending", "Claude is reviewing this commit", url)
+    log(f"Prepared a review of {plural(len(diff.paths), 'file')} with {plural(len(priors), 'prior finding')}.")
+    return "review"
+
+
+# --------------------------------------------------------------------------
+# publish
+
+
+def post_findings(ctx: Context, head: str, line_findings: list[Finding], file_findings: list[Finding]):
+    """Post new findings as review threads. Returns the findings GitHub rejected."""
+    rejected: list[Finding] = []
+    file_findings = list(file_findings)
+    if line_findings:
+        payload = {
+            "commit_id": head,
+            "event": "COMMENT",
+            "body": f"{INLINE_REVIEW_MARKER}\nClaude review of `{head[:12]}`: "
+                    f"{plural(len(line_findings), 'new finding')}.",
+            "comments": [{"path": f.path, "line": f.line, "side": "RIGHT", "body": finding_comment(f)}
+                         for f in line_findings],
+        }
+        try:
+            ctx.gh.post(f"{ctx.pr_path}/reviews", payload)
+        except GitHubError:
+            # One bad location rejects the whole review: post the findings one by one.
+            for finding in line_findings:
+                try:
+                    ctx.gh.post(f"{ctx.pr_path}/comments", {
+                        "commit_id": head, "path": finding.path, "line": finding.line, "side": "RIGHT",
+                        "body": finding_comment(finding)})
+                except GitHubError:
+                    file_findings.append(finding)
+    for finding in file_findings:
+        try:
+            ctx.gh.post(f"{ctx.pr_path}/comments", {
+                "commit_id": head, "path": finding.path, "subject_type": "file", "body": finding_comment(finding)})
+        except GitHubError:
+            rejected.append(finding)
+    return rejected
+
+
+def reopen_threads(ctx: Context, threads: list[Thread], skip: set[str]) -> int:
+    count = 0
+    for thread in threads:
+        if thread.id in skip or thread_state(thread, ctx.is_maintainer) != "reopen":
+            continue
+        ctx.unresolve(thread)
+        ctx.reply(thread, "Reopened: only a maintainer can dismiss a blocking finding. Fix the code, or ask a "
+                          "maintainer to review this thread.")
+        count += 1
+    return count
+
+
+def apply_review(ctx: Context, plan: dict, raw, threads: list[Thread], head: str) -> dict:
+    summary, statuses, findings = parse_review(
+        raw,
+        open_ids=set(plan["prior_ids"]),
+        diff_paths=set(plan["paths"]),
+        anchors={path: set(lines) for path, lines in plan["anchors"].items()},
+    )
+    by_id = {thread.id: thread for thread in threads}
+    changes = {"fixed": 0, "withdrawn": 0, "reopened": 0, "withdrawn_blocking": []}
+    handled: set[str] = set()
+    for pid, thread_id in plan["prior_ids"].items():
+        thread = by_id.get(thread_id)
+        if thread is None or thread_state(thread, ctx.is_maintainer) not in ACTIVE_STATES:
+            continue  # deleted, or settled by a maintainer while the model was running
+        status, note = statuses.get(pid, ("open", ""))
+        if status == "open":
+            continue
+        if thread.resolved:
+            ctx.unresolve(thread)  # take the resolution over from the author
+        ctx.reply(thread, f"{status.capitalize()} as of `{head[:12]}`." + (f" {plain(note)}" if note else ""))
+        ctx.resolve(thread)
+        handled.add(thread.id)
+        changes[status] += 1
+        if status == "withdrawn" and thread.severity == "blocking":
+            changes["withdrawn_blocking"].append({"path": thread.path, "note": note})
+    changes["reopened"] = reopen_threads(ctx, threads, handled)
+
+    # A re-run of this job must not post the same findings twice.
+    posted = {thread.raw_body for thread in threads}
+    fresh = [f for f in findings if finding_comment(f) not in posted]
+    rejected = post_findings(ctx, head, [f for f in fresh if f.placement == "line"],
+                             [f for f in fresh if f.placement == "file"])
+    return {
+        "summary": summary,
+        "round": changes,
+        "general": [f.as_dict() for f in findings if f.placement == "general"],
+        "unposted": [f.as_dict() for f in rejected],
+        "unreviewable": plan.get("unreviewable", []),
+    }
+
+
+def publish(ctx: Context, *, mode: str, head: str, plan: dict | None, raw, review_ok: bool) -> str:
+    pr = ctx.gh.get(ctx.pr_path)
+    if pr["head"]["sha"] != head or pr.get("state") != "open":
+        log("The pull request changed during the review. The newer run reports.")
+        return "stale"
+    summary = ctx.find_summary()
+    state = decode_state(summary and summary.get("body"))
+    model = (plan or {}).get("model") or state.get("model") or DEFAULT_MODEL
+
+    if mode == "review" and not review_ok:
+        body = render_summary(head=head, model=model, title="not completed", lead=(
+            f"Claude could not finish reviewing commit `{head}`. See the [workflow run]({ctx.run_url}). "
+            "A maintainer can re-run it."), report=None, open_threads=[], state=state)
+        url = ctx.write_summary(summary, body)
+        ctx.set_status(head, "error", "Claude could not finish the review", url)
+        return "error"
+
+    threads = ctx.fetch_threads()
+    if mode == "review":
+        try:
+            report = apply_review(ctx, plan, raw, threads, head)
+        except ValueError as error:
+            body = render_summary(head=head, model=model, title="not completed", lead=(
+                f"{error} Commit `{head}`. A maintainer can re-run the workflow."), report=None,
+                open_threads=[], state=state)
+            url = ctx.write_summary(summary, body)
+            ctx.set_status(head, "error", "Claude returned an invalid review", url)
+            return "error"
+        state.update(reviewed_sha=head, model=model, report=report)
+        threads = ctx.fetch_threads()
+    else:
+        report = dict(state.get("report") or {})
+        reopened = reopen_threads(ctx, threads, set())
+        report["round"] = {**report.get("round", {}), "reopened": reopened}
+        if reopened:
+            threads = ctx.fetch_threads()
+
+    open_threads = [t for t in threads if thread_state(t, ctx.is_maintainer) in ACTIVE_STATES]
+    verdict, description = decide(open_threads, report)
+    body = render_summary(head=head, model=model, title="passed" if verdict == "success" else "changes required",
+                          lead=f"{description}. Commit `{head}`, model `{model}`. The review covers the diff and "
+                               "the changed files; nothing was run.",
+                          report=report, open_threads=open_threads, state=state)
+    url = ctx.write_summary(summary, body)
+    ctx.set_status(head, verdict, description, url)
+    log(f"Verdict: {verdict}.")
+    return verdict
+
+
+# --------------------------------------------------------------------------
+# Entry point
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    commands = parser.add_subparsers(dest="command", required=True)
+    prepare_parser = commands.add_parser("prepare")
+    prepare_parser.add_argument("--out", type=Path, required=True)
+    publish_parser = commands.add_parser("publish")
+    publish_parser.add_argument("--mode", choices=("review", "verdict"), required=True)
+    publish_parser.add_argument("--input", type=Path)
+    publish_parser.add_argument("--review", type=Path)
+    publish_parser.add_argument("--review-result", default="")
+    args = parser.parse_args(argv)
+
+    ctx = context_from_env()
+    head = os.environ.get("HEAD_SHA") or os.environ.get("EVENT_HEAD_SHA") or ""
+    try:
+        if args.command == "prepare":
+            set_outputs(mode=prepare(ctx, args.out, dt.datetime.now(dt.timezone.utc)))
+            return 0
+        plan = json.loads((args.input / "plan.json").read_text(encoding="utf-8")) if args.input else None
+        raw = None
+        review_ok = args.review_result == "success" and args.review is not None and args.review.is_file()
+        if review_ok:
+            try:
+                raw = json.loads(args.review.read_text(encoding="utf-8"))
+            except ValueError:
+                raw = None
+        publish(ctx, mode=args.mode, head=head or (plan or {}).get("head_sha", ""), plan=plan, raw=raw,
+                review_ok=review_ok and (plan is not None))
+        return 0
+    except Exception as error:  # noqa: BLE001 - any failure must end in a visible status
+        # Never leave the gate pending or green after an unexpected failure.
+        print(f"::error::Claude review {args.command} failed: {type(error).__name__}", flush=True)
+        if head:
+            try:
+                ctx.set_status(head, "error", f"Claude review {args.command} failed", ctx.run_url)
+            except GitHubError:
+                pass
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
