@@ -553,7 +553,8 @@ class GitHub:
     def graphql(self, query: str, variables: dict) -> dict:
         result = json.loads(self._request("POST", self.graphql_url, {"query": query, "variables": variables}))
         if result.get("errors"):
-            raise GitHubError(200, "; ".join(str(e.get("message", "")) for e in result["errors"])[:300])
+            raise GitHubError(200, "; ".join(f"{e.get('type') or 'ERROR'}: {e.get('message', '')}"
+                                             for e in result["errors"])[:300])
         return result["data"]
 
 
@@ -879,8 +880,9 @@ def apply_review(ctx: Context, plan: dict, raw, threads: list[Thread], head: str
             continue
         if thread.resolved:
             ctx.unresolve(thread)  # take the resolution over from the author
-        ctx.reply(thread, f"{status.capitalize()} as of `{head[:12]}`." + (f" {plain(note)}" if note else ""))
+        # Resolve first: if GitHub refuses, no reply is left behind to be posted again by a re-run.
         ctx.resolve(thread)
+        ctx.reply(thread, f"{status.capitalize()} as of `{head[:12]}`." + (f" {plain(note)}" if note else ""))
         handled.add(thread.id)
         changes[status] += 1
         if status == "withdrawn" and thread.severity == "blocking":
@@ -954,6 +956,15 @@ def publish(ctx: Context, *, mode: str, head: str, plan: dict | None, raw, revie
 # Entry point
 
 
+def error_detail(error: Exception) -> str:
+    """One log line naming the failure. GitHub's own message is kept, other exceptions give only their type."""
+    if not isinstance(error, GitHubError):
+        return type(error).__name__
+    text = " ".join(str(error).split())[:400]
+    # Keep it one line of plain text: no workflow command or escape can come out of it.
+    return text.replace("%", "%25").replace("::", ": :")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     commands = parser.add_subparsers(dest="command", required=True)
@@ -985,7 +996,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     except Exception as error:  # noqa: BLE001 - any failure must end in a visible status
         # Never leave the gate pending or green after an unexpected failure.
-        print(f"::error::Claude review {args.command} failed: {type(error).__name__}", flush=True)
+        print(f"::error::Claude review {args.command} failed: {error_detail(error)}", flush=True)
         if head:
             try:
                 ctx.set_status(head, "error", f"Claude review {args.command} failed", ctx.run_url)

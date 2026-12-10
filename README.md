@@ -81,7 +81,9 @@ branch. A pull request cannot change the reviewer that reviews it. Changes to
 the reviewer apply only after they are merged. Pull request content is fetched
 through the API as data. No job checks out, installs or executes pull request
 code. The job that holds the Claude token has no GitHub permissions, and the
-jobs that write to GitHub have no Claude token.
+jobs that write to GitHub have no Claude token. The job that publishes the
+result has `contents: write`, because GitHub refuses to resolve review threads
+without it; the `master` ruleset still blocks direct pushes.
 
 **What Claude sees.** The numbered diff, the full text of changed files (up to
 80 KB in total), the pull request description, the project rules and its own earlier
@@ -131,7 +133,16 @@ push to this repository or merge: only people with write access can.
 3. Optional [repository variables](https://github.com/EliKiz/policy-evidence-copilot/settings/variables/actions):
    `CLAUDE_REVIEW_MODEL` (default `sonnet`) and
    `CLAUDE_REVIEW_OUTSIDER_DAILY_LIMIT` (default `5`).
-4. In [Rules](https://github.com/EliKiz/policy-evidence-copilot/settings/rules),
+4. Allow the trigger. Since December 2, 2026, GitHub blocks
+   `pull_request_target` in public repositories by default, and a blocked
+   workflow fails at startup without setting the status. In
+   [Actions policies](https://github.com/EliKiz/policy-evidence-copilot/settings/actions/rules/28726)
+   (Settings → Actions → Policies), keep the active policy that targets only
+   `.github/workflows/claude-review.yml` and allows the `pull_request_target`
+   and `workflow_dispatch` events. Other workflows stay under the default
+   block. This is safe only because the reviewer never checks out or runs pull
+   request code.
+5. In [Rules](https://github.com/EliKiz/policy-evidence-copilot/settings/rules),
    add a branch ruleset for `master`: require a pull request before merging,
    block force pushes, and require the status checks `Claude review`,
    `test (3.11)`, `test (3.12)` and `test (3.13)`. Leave the bypass list empty
