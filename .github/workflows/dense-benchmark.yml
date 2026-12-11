@@ -28,7 +28,6 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     env:
-      HF_HOME: ${{ runner.temp }}/hf
       HF_HUB_DISABLE_TELEMETRY: '1'
       OMP_NUM_THREADS: '2'
       MKL_NUM_THREADS: '2'
@@ -44,6 +43,8 @@ jobs:
           python -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.10.0
           python -m pip install -r requirements-embeddings.txt
       - name: Compare lexical and dense retrieval using the pretrained model
+        env:
+          HF_HOME: ${{ runner.temp }}/hf
         run: |
           python benchmark_retrieval.py --retriever compare > "$RUNNER_TEMP/retrieval-comparison.json"
           python - "$RUNNER_TEMP/retrieval-comparison.json" <<'PY'
