@@ -81,6 +81,18 @@ queries. Abstention belongs to the downstream answer stage. The
 **Dense retrieval benchmark** workflow publishes a JSON comparison as a
 GitHub Actions artifact when retrieval code or the fixture changes.
 
+The [December 11 development run](https://github.com/EliKiz/policy-evidence-copilot/actions/runs/48742689957)
+measured the following on the same 16 answerable queries:
+
+| Retriever | Hit@5 | Recall@5 | MRR@5 |
+|---|---:|---:|---:|
+| Lexical | 93.75% | 90.625% | 0.7448 |
+| MiniLM cosine | 100% | 100% | 0.9063 |
+
+MiniLM ranked the relevant closed-account passage first for `q12`, where
+lexical search missed the top five. This comparison uses development labels.
+Both retrievers returned candidates for all five unanswerable queries.
+
 ## Daily work policy
 
 A daily Codex task selects one backlog item and prepares a pull request. It

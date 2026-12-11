@@ -1,12 +1,46 @@
+from contextlib import redirect_stdout
+import io
 import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
-from benchmark_retrieval import evaluate, load_dataset
+from benchmark_retrieval import evaluate, load_dataset, main
 
 
 class RetrievalBenchmarkTests(unittest.TestCase):
+    def test_compare_cli_reports_two_retrievers_on_the_same_queries(self):
+        class StubEncoder:
+            dimensions = 2
+            identity = {"id": "benchmark-test", "revision": "fixture-v1"}
+
+            def encode(self, texts):
+                return [[1.0, 1.0] for _ in texts]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            index = Path(tmp) / "index.json"
+            output = io.StringIO()
+            with (
+                patch("dense_retrieval.MiniLMEncoder", return_value=StubEncoder()),
+                patch("sys.argv", ["benchmark_retrieval.py", "--retriever", "compare", "--index", str(index)]),
+                redirect_stdout(output),
+            ):
+                main()
+            self.assertTrue(index.is_file())
+
+        comparison = json.loads(output.getvalue())
+        self.assertEqual(set(comparison), {"lexical", "dense"})
+        lexical, dense = comparison["lexical"], comparison["dense"]
+        self.assertEqual(lexical["dataset_version"], dense["dataset_version"])
+        self.assertEqual([q["id"] for q in lexical["queries"]], [q["id"] for q in dense["queries"]])
+        self.assertEqual(dense["embedding_model"], {**StubEncoder.identity, "dimensions": 2})
+        self.assertEqual(dense["retriever"], "dense")
+
+    def test_rejects_an_unknown_retrieval_method(self):
+        with self.assertRaisesRegex(ValueError, "Unsupported retriever"):
+            evaluate(method="invalid")
+
     def test_report_separates_ranking_from_unanswerable_candidates(self):
         result = evaluate()
         self.assertEqual(result["split"], "development")
