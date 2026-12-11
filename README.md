@@ -90,17 +90,23 @@ return candidates even for unanswerable queries. The **Dense retrieval
 benchmark** workflow publishes the JSON report as a GitHub Actions artifact
 and logs the queries whose top-five metrics changed.
 
-The [December 11 development run](https://github.com/EliKiz/policy-evidence-copilot/actions/runs/48742689957)
-measured the following on the same 16 answerable queries:
+The December 11 CPU run scored 16 answerable development queries on
+`riverglass-retrieval-v1`. Mean latency includes all 21 queries. The [GitHub
+Actions run](https://github.com/EliKiz/policy-evidence-copilot/actions/runs/48790126377)
+has the per-query report under **Artifacts**.
 
-| Retriever | Hit@5 | Recall@5 | MRR@5 |
-|---|---:|---:|---:|
-| Lexical | 93.75% | 90.625% | 0.7448 |
-| MiniLM cosine | 100% | 100% | 0.9063 |
+| Retriever | Hit@5 | Recall@5 | MRR@5 | Candidate recall@20 | Mean query latency |
+|---|---:|---:|---:|---:|---:|
+| Lexical | 93.75% | 90.625% | 0.7448 | 100% | 0.05 ms |
+| MiniLM cosine | 100% | 100% | 0.90625 | 100% | 6.82 ms |
+| MiniLM cosine + cross-encoder | 100% | 100% | 0.96875 | 100% | 92.29 ms |
 
-MiniLM ranked the relevant closed-account passage first for `q12`, where
-lexical search missed the top five. This comparison uses development labels.
-Both retrievers returned candidates for all five unanswerable queries.
+The cross-encoder moved the first relevant passage from second to first for
+`q04`, `q05`, and `q10`, and from first to second for `q09` (stopping a
+pending transfer). Average latency increased by 85.47 ms on this CPU runner.
+MiniLM cosine and the cross-encoder both placed the relevant closed-account
+passage first for `q12`, where lexical search missed the top five. All three
+methods returned candidates for the five unanswerable queries.
 
 ## Daily work policy
 
