@@ -9,15 +9,16 @@ from unittest.mock import patch
 from benchmark_retrieval import evaluate, load_dataset, main
 
 
+class StubEncoder:
+    dimensions = 2
+    identity = {"id": "benchmark-test", "revision": "fixture-v1"}
+
+    def encode(self, texts):
+        return [[1.0, 1.0] for _ in texts]
+
+
 class RetrievalBenchmarkTests(unittest.TestCase):
     def test_compare_cli_reports_two_retrievers_on_the_same_queries(self):
-        class StubEncoder:
-            dimensions = 2
-            identity = {"id": "benchmark-test", "revision": "fixture-v1"}
-
-            def encode(self, texts):
-                return [[1.0, 1.0] for _ in texts]
-
         with tempfile.TemporaryDirectory() as tmp:
             index = Path(tmp) / "index.json"
             output = io.StringIO()
@@ -36,6 +37,39 @@ class RetrievalBenchmarkTests(unittest.TestCase):
         self.assertEqual([q["id"] for q in lexical["queries"]], [q["id"] for q in dense["queries"]])
         self.assertEqual(dense["embedding_model"], {**StubEncoder.identity, "dimensions": 2})
         self.assertEqual(dense["retriever"], "dense")
+
+    def test_rerank_cli_scores_exactly_the_original_dense_candidates(self):
+        corpus, _ = load_dataset()
+        texts = {passage["id"]: passage["text"] for passage in corpus["passages"]}
+        output = io.StringIO()
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch("dense_retrieval.MiniLMEncoder", return_value=StubEncoder()),
+            patch("reranking.MiniLMReranker") as reranker,
+            patch("sys.argv", [
+                "benchmark_retrieval.py", "--retriever", "compare", "--rerank",
+                "--index", str(Path(tmp) / "index.json"),
+            ]),
+            redirect_stdout(output),
+        ):
+            reranker.return_value.identity = {"id": "reranker-test", "revision": "fixture-v1"}
+            score = reranker.return_value.score
+            score.side_effect = lambda pairs: list(range(len(pairs)))
+            main()
+
+        comparison = json.loads(output.getvalue())
+        self.assertEqual(set(comparison), {"lexical", "dense", "dense_reranked"})
+        dense, reranked = comparison["dense"], comparison["dense_reranked"]
+        self.assertEqual(dense["ranking"]["candidate_recall_at_20"], reranked["ranking"]["candidate_recall_at_20"])
+        self.assertGreaterEqual(reranked["mean_query_latency_ms"], dense["mean_query_latency_ms"])
+        for before, after, call in zip(dense["queries"], reranked["queries"], score.call_args_list, strict=True):
+            self.assertEqual(before["id"], after["id"])
+            candidates = before["candidate_ids_at_20"]
+            self.assertEqual(len(candidates), 20)
+            self.assertEqual(candidates, after["candidate_ids_at_20"])
+            self.assertEqual(before["top_five"], candidates[:5])
+            self.assertEqual(after["top_five"], list(reversed(candidates))[:5])
+            self.assertEqual(call.args[0], [(before["question"], texts[source]) for source in candidates])
 
     def test_rejects_an_unknown_retrieval_method(self):
         with self.assertRaisesRegex(ValueError, "Unsupported retriever"):

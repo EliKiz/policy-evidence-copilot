@@ -30,7 +30,8 @@ before and after re-ranking using Hit@5, Recall@5, MRR@5 and candidate recall.
 `retrieval_metrics.py` implements top-five metrics with boundary tests. The
 versioned synthetic development corpus provides a first comparison baseline.
 The dense baseline adds pretrained embeddings and exact cosine search.
-Re-ranking and model answering are later milestones. Other
+A cross-encoder reranks the dense shortlist in the benchmark. Model answering
+is a later milestone. Other
 portfolio projects, UI expansion, and tracing are deferred until the RAG
 criteria are met.
 
@@ -54,10 +55,10 @@ In the December 10, 2026 lexical run on `riverglass-retrieval-v1`, the 16
 answerable queries yielded 93.75% Hit@5, 90.63% Recall@5, and 100% candidate recall at 20.
 In that run, the closed-account policy for the “shut down” paraphrase
 (`q12`) was in the candidate pool but outside the first five.
-The labels were written alongside the corpus. A held-out benchmark and
-re-ranking remain separate milestones.
+The labels were written alongside the corpus. A held-out benchmark remains a
+separate milestone.
 
-### Compare lexical and dense retrieval
+### Compare lexical, dense, and reranked retrieval
 
 Use Python 3.11 in a virtual environment for the model dependencies:
 
@@ -65,7 +66,7 @@ Use Python 3.11 in a virtual environment for the model dependencies:
 python3.11 -m venv .venv
 . .venv/bin/activate
 python -m pip install -r requirements-embeddings.txt
-python benchmark_retrieval.py --retriever compare
+python benchmark_retrieval.py --retriever compare --rerank
 ```
 
 The first run downloads the pinned [MiniLM model](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/tree/1110a243fdf4706b3f48f1d95db1a4f5529b4d41)
@@ -75,11 +76,19 @@ similarity. It reuses document vectors in `.rag-cache/` when the model revision
 and corpus still match. The `--index` option selects a different local cache.
 No model weights or vector caches are committed.
 
-Both methods use the same development queries and labels and report the same
-ranking metrics. The dense search returns candidates even for unanswerable
-queries. Abstention belongs to the downstream answer stage. The
-**Dense retrieval benchmark** workflow publishes a JSON comparison as a
-GitHub Actions artifact when retrieval code or the fixture changes.
+All three methods use the same development queries and labels. For each query,
+the pinned [MS MARCO MiniLM cross-encoder](https://huggingface.co/cross-encoder/ms-marco-MiniLM-L6-v2/tree/233902d25c440f23af6f7d6e94d2946bac0bee0a)
+jointly scores the question and each of the original 20 dense candidates. It
+uses those scores to reorder the candidates, with ties preserving the dense
+order. The scores are ranking signals, not probabilities.
+
+The report records the original candidate IDs, each method's top five, and
+the mean query latency. Latency covers search and, where enabled, reranking.
+It excludes model downloads, model loading, and index construction. Candidate
+recall is measured against the input shortlist. Dense and reranked search
+return candidates even for unanswerable queries. The **Dense retrieval
+benchmark** workflow publishes the JSON report as a GitHub Actions artifact
+and logs the queries whose top-five metrics changed.
 
 The [December 11 development run](https://github.com/EliKiz/policy-evidence-copilot/actions/runs/48742689957)
 measured the following on the same 16 answerable queries:
