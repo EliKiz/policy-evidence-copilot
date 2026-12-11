@@ -46,10 +46,10 @@ Paid API calls require an agreed budget; never fabricate a successful model run.
 - [x] Per-query and aggregate ranking metrics, validated on development fixtures.
 - [x] Expanded synthetic corpus and versioned development relevance labels.
 - [ ] Separate held-out relevance labels and comparison report.
-- [ ] Pretrained embeddings, index lifecycle, and dense retrieval evaluation.
+- [x] Pretrained embeddings, content-keyed index, and development comparison.
 - [ ] Cross-encoder re-ranking with before/after evaluation report.
 - [ ] LLM answering, citation checks, and unanswerable-query evaluation.
 - [ ] Clean-checkout end-to-end demo and documented measured limitations.
 
-Current state: no embeddings, re-ranker, or answer model yet. Metric tests use
-controlled rankings to validate arithmetic, not to claim retrieval quality.
+Current state: lexical and dense retrieval on the synthetic development
+fixture. A separate re-ranker and an answer model remain planned.

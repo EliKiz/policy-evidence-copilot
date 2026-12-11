@@ -1,0 +1,64 @@
+name: Dense retrieval benchmark
+on:
+  pull_request:
+    paths:
+      - 'benchmark_retrieval.py'
+      - 'dense_retrieval.py'
+      - 'requirements-embeddings.txt'
+      - 'retrieval_metrics.py'
+      - 'copilot.py'
+      - 'data/retrieval_v1/**'
+      - '.github/workflows/dense-benchmark.yml'
+  push:
+    branches: [master]
+    paths:
+      - 'benchmark_retrieval.py'
+      - 'dense_retrieval.py'
+      - 'requirements-embeddings.txt'
+      - 'retrieval_metrics.py'
+      - 'copilot.py'
+      - 'data/retrieval_v1/**'
+      - '.github/workflows/dense-benchmark.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      HF_HUB_DISABLE_TELEMETRY: '1'
+      OMP_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install CPU inference dependencies
+        run: |
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.10.0
+          python -m pip install -r requirements-embeddings.txt
+      - name: Compare lexical and dense retrieval using the pretrained model
+        env:
+          HF_HOME: ${{ runner.temp }}/hf
+        run: |
+          python benchmark_retrieval.py --retriever compare > "$RUNNER_TEMP/retrieval-comparison.json"
+          python - "$RUNNER_TEMP/retrieval-comparison.json" <<'PY'
+          import json
+          from pathlib import Path
+          import sys
+
+          report = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+          for method, evaluation in report.items():
+              print(method, evaluation["ranking"])
+              print("q12", next(row for row in evaluation["queries"] if row["id"] == "q12"))
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: retrieval-comparison
+          path: ${{ runner.temp }}/retrieval-comparison.json
+          if-no-files-found: error

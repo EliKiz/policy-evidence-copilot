@@ -1,5 +1,6 @@
-"""Measure the lexical baseline against a versioned development dataset."""
+"""Measure lexical and dense retrieval against a versioned development dataset."""
 
+import argparse
 import json
 from pathlib import Path
 
@@ -52,9 +53,16 @@ def load_dataset(directory=DATASET):
     return corpus, labels
 
 
-def evaluate(directory=DATASET):
+def evaluate(directory=DATASET, *, method="lexical", cache_path=None):
     corpus, labels = load_dataset(directory)
-    retriever = Retriever(corpus["passages"])
+    if method == "lexical":
+        retriever = Retriever(corpus["passages"])
+    elif method == "dense":
+        from dense_retrieval import DenseRetriever, MiniLMEncoder
+
+        retriever = DenseRetriever(corpus["passages"], MiniLMEncoder(), cache_path)
+    else:
+        raise ValueError(f"Unsupported retriever: {method}")
     answerable = []
     with_candidates = 0
     rows = []
@@ -75,10 +83,10 @@ def evaluate(directory=DATASET):
             with_candidates += row["has_candidates"]
         rows.append(row)
 
-    return {
+    report = {
         "dataset_version": corpus["version"],
         "split": labels["split"],
-        "retriever": "lexical",
+        "retriever": method,
         "passage_count": len(corpus["passages"]),
         "answerable_count": len(answerable),
         "unanswerable_count": len(rows) - len(answerable),
@@ -86,7 +94,28 @@ def evaluate(directory=DATASET):
         "ranking": summarize_rankings(answerable),
         "queries": rows,
     }
+    if method == "dense":
+        report["embedding_model"] = retriever.metadata
+    return report
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--retriever", choices=("lexical", "dense", "compare"), default="lexical")
+    parser.add_argument("--index", type=Path, default=Path(".rag-cache/riverglass-dense.json"))
+    args = parser.parse_args()
+    try:
+        if args.retriever == "compare":
+            report = {
+                "lexical": evaluate(),
+                "dense": evaluate(method="dense", cache_path=args.index),
+            }
+        else:
+            report = evaluate(method=args.retriever, cache_path=args.index)
+    except RuntimeError as error:
+        parser.exit(1, f"{error}\n")
+    print(json.dumps(report, indent=2))
 
 
 if __name__ == "__main__":
-    print(json.dumps(evaluate(), indent=2))
+    main()

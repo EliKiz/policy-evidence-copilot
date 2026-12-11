@@ -29,7 +29,8 @@ before and after re-ranking using Hit@5, Recall@5, MRR@5 and candidate recall.
 
 `retrieval_metrics.py` implements top-five metrics with boundary tests. The
 versioned synthetic development corpus provides a first comparison baseline.
-Next come embeddings, re-ranking, and model answering in that order. Other
+The dense baseline adds pretrained embeddings and exact cosine search.
+Re-ranking and model answering are later milestones. Other
 portfolio projects, UI expansion, and tracing are deferred until the RAG
 criteria are met.
 
@@ -54,7 +55,43 @@ answerable queries yielded 93.75% Hit@5, 90.63% Recall@5, and 100% candidate rec
 In that run, the closed-account policy for the “shut down” paraphrase
 (`q12`) was in the candidate pool but outside the first five.
 The labels were written alongside the corpus. A held-out benchmark and
-measurements for dense retrieval and re-ranking remain separate milestones.
+re-ranking remain separate milestones.
+
+### Compare lexical and dense retrieval
+
+Use Python 3.11 in a virtual environment for the model dependencies:
+
+```sh
+python3.11 -m venv .venv
+. .venv/bin/activate
+python -m pip install -r requirements-embeddings.txt
+python benchmark_retrieval.py --retriever compare
+```
+
+The first run downloads the pinned [MiniLM model](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/tree/1110a243fdf4706b3f48f1d95db1a4f5529b4d41)
+from Hugging Face. Inference runs locally on CPU. The benchmark embeds queries
+and passages into 384-dimensional vectors and compares unit vectors by cosine
+similarity. It reuses document vectors in `.rag-cache/` when the model revision
+and corpus still match. The `--index` option selects a different local cache.
+No model weights or vector caches are committed.
+
+Both methods use the same development queries and labels and report the same
+ranking metrics. The dense search returns candidates even for unanswerable
+queries. Abstention belongs to the downstream answer stage. The
+**Dense retrieval benchmark** workflow publishes a JSON comparison as a
+GitHub Actions artifact when retrieval code or the fixture changes.
+
+The [December 11 development run](https://github.com/EliKiz/policy-evidence-copilot/actions/runs/48742689957)
+measured the following on the same 16 answerable queries:
+
+| Retriever | Hit@5 | Recall@5 | MRR@5 |
+|---|---:|---:|---:|
+| Lexical | 93.75% | 90.625% | 0.7448 |
+| MiniLM cosine | 100% | 100% | 0.9063 |
+
+MiniLM ranked the relevant closed-account passage first for `q12`, where
+lexical search missed the top five. This comparison uses development labels.
+Both retrievers returned candidates for all five unanswerable queries.
 
 ## Daily work policy
 
