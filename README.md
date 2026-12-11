@@ -181,23 +181,30 @@ result has `contents: write`, because GitHub refuses to resolve review threads
 without it; the `master` ruleset still blocks direct pushes.
 
 **What Claude sees.** The numbered diff, the full text of changed files (up to
-80 KB in total), the pull request description, the project rules and its own earlier
-findings with their replies. The description and replies are marked as
-untrusted claims. Claude Code runs with all tools disabled.
+240 KB in total, smallest files first), the pull request description, the
+project rules and its own earlier findings with their replies. A file that no
+longer fits is shown around each change with 80 lines of margin (25 if that
+does not fit either). When GitHub omits or truncates a large file's patch, the
+reviewer computes the diff from the file at the merge base and at the head
+commit, as long as the numbered diff stays under 96,000 bytes. The description
+and replies are marked as untrusted claims. Claude Code runs with all tools
+disabled.
 
 **Memory across commits.** On each new commit Claude reviews the whole pull
 request again and decides, for every open finding from earlier commits,
 whether it is fixed, withdrawn or still open. The bot resolves fixed and
-withdrawn threads with a short reply and does not repeat open ones. It opens
-threads only for new findings.
+withdrawn threads with a short reply, posts that reply once per commit even
+when a run is repeated, and does not repeat open ones. It opens threads only
+for new findings.
 
 **Approval.** A clean review submits an APPROVE review as `github-actions[bot]`
 for the exact head commit. The publisher verifies the returned review ID,
 author, commit, verdict marker and latest decision before setting both
 `Claude review` and `Claude approval` to success. Open findings of either
-severity, unreviewed files and failed reviews prevent approval. A refresh
-can verify an existing approval only. Run a fresh review after addressing
-findings. A new commit needs its own approval.
+severity, failed reviews and changed files that could not be reviewed as text
+(binary files, files over 1 MB, or a diff that would not fit) prevent
+approval. A refresh can verify an existing approval only. Run a fresh review
+after addressing findings. A new commit needs its own approval.
 
 **Who can dismiss a finding.** A maintainer resolves the thread, then re-runs
 the workflow. A re-run of a commit that was already reviewed only refreshes

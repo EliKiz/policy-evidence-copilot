@@ -24,6 +24,7 @@ import argparse
 import base64
 import dataclasses
 import datetime as dt
+import difflib
 import html
 import json
 import os
@@ -61,8 +62,15 @@ DEFAULT_OUTSIDER_DAILY_LIMIT = 5
 
 MAX_FILES = 3000
 MAX_DIFF_BYTES = 96_000
-MAX_CONTEXT_BYTES = 80_000
-MAX_CONTEXT_FILE_BYTES = 40_000
+# Full text of the changed files. With the numbered diff this keeps the prompt
+# near 110k tokens at most, inside the model's 200k-token context window.
+MAX_CONTEXT_BYTES = 240_000
+CONTEXT_LINE_OVERHEAD = 9  # the "L1234 | " prefix on each numbered line
+# A file too large for the remaining budget is shown around its changes, with
+# this many lines above and below each shown diff line, or the smaller margin.
+EXCERPT_MARGINS = (80, 25)
+# Files whose patch GitHub omits or truncates are diffed from their contents.
+MAX_REBUILD_FILE_BYTES = 1_000_000
 MAX_DESCRIPTION_CHARS = 3_000
 MAX_PRIOR = 30
 MAX_REPLIES = 5
@@ -148,6 +156,17 @@ class Diff:
     paths: list[str]  # files shown in the diff
     unreviewable: list[str]  # changed files without a complete text patch
     unchanged: list[str]  # renames and mode changes without text changes
+    rebuilt: list[str] = dataclasses.field(default_factory=list)  # diffs computed from file contents
+
+
+def patch_is_complete(file: dict) -> bool:
+    """GitHub omits the patch of large files and truncates long ones without saying so."""
+    patch = file.get("patch")
+    if not patch:
+        return False
+    rows = patch.split("\n")
+    return (sum(row.startswith("+") for row in rows) == file.get("additions")
+            and sum(row.startswith("-") for row in rows) == file.get("deletions"))
 
 
 def number_diff(files: Iterable[dict]) -> Diff:
@@ -156,19 +175,18 @@ def number_diff(files: Iterable[dict]) -> Diff:
     paths: list[str] = []
     unreviewable: list[str] = []
     unchanged: list[str] = []
+    rebuilt: list[str] = []
     for file in files:
         path = file["filename"]
         patch = file.get("patch")
         if not patch:
             (unchanged if not file.get("changes") else unreviewable).append(path)
             continue
-        rows = patch.split("\n")
-        added = sum(row.startswith("+") for row in rows)
-        removed = sum(row.startswith("-") for row in rows)
-        if added != file.get("additions") or removed != file.get("deletions"):
-            # GitHub truncates very large patches without saying so.
+        if not patch_is_complete(file):
             unreviewable.append(path)
             continue
+        rows = patch.split("\n")
+        added, removed = file["additions"], file["deletions"]
         header = f"FILE {json.dumps(path, ensure_ascii=False)} ({file.get('status', 'modified')}, +{added} -{removed})"
         if file.get("previous_filename"):
             header += f", renamed from {json.dumps(file['previous_filename'], ensure_ascii=False)}"
@@ -189,9 +207,43 @@ def number_diff(files: Iterable[dict]) -> Diff:
                 lines.append(row)
         lines.append("")
         paths.append(path)
+        if file.get("rebuilt"):
+            rebuilt.append(path)
         if visible:
             anchors[path] = visible
-    return Diff("\n".join(lines), anchors, paths, unreviewable, unchanged)
+    return Diff("\n".join(lines), anchors, paths, unreviewable, unchanged, rebuilt)
+
+
+def text_lines(text: str) -> list[str]:
+    """Lines as git counts them: split on newlines, without the empty piece after a final newline."""
+    rows = text.split("\n")
+    if rows and rows[-1] == "":
+        rows.pop()
+    return rows
+
+
+def rebuild_patch(file: dict, old: str, new: str) -> dict | None:
+    """A copy of a GitHub file entry with a unified diff computed from both versions of the file."""
+    rows = list(difflib.unified_diff(text_lines(old), text_lines(new), n=3, lineterm=""))[2:]
+    if not rows:
+        return None
+    return {**file, "patch": "\n".join(rows), "rebuilt": True,
+            "additions": sum(row.startswith("+") for row in rows),
+            "deletions": sum(row.startswith("-") for row in rows)}
+
+
+def excerpt_ranges(lines: Iterable[int], total: int, margin: int) -> list[tuple[int, int]]:
+    """Merged 1-based line ranges that cover each given line with margin lines on both sides."""
+    ranges: list[tuple[int, int]] = []
+    for line in sorted(set(lines)):
+        start, end = max(1, line - margin), min(total, line + margin)
+        if start > end:
+            continue
+        if ranges and start <= ranges[-1][1] + 1:
+            ranges[-1] = (ranges[-1][0], max(ranges[-1][1], end))
+        else:
+            ranges.append((start, end))
+    return ranges
 
 
 # --------------------------------------------------------------------------
@@ -324,29 +376,51 @@ def render_priors(priors: list[tuple[str, Thread, str]]) -> str:
     return "\n\n".join(blocks)
 
 
-def render_context(context: list[tuple[str, str]]) -> str:
+def render_context(context: list[tuple]) -> str:
+    """Each entry is (path, text) for a whole file or (path, text, ranges) for excerpts of it."""
     blocks = []
-    for path, text in context:
-        numbered = "\n".join(f"L{index} | {line}" for index, line in enumerate(text.split("\n"), 1))
-        blocks.append(f"FILE {json.dumps(path, ensure_ascii=False)}\n{numbered}")
+    for path, text, *rest in context:
+        rows = text.split("\n")
+        header = f"FILE {json.dumps(path, ensure_ascii=False)}"
+        if not rest:
+            numbered = [f"L{index} | {line}" for index, line in enumerate(rows, 1)]
+        else:
+            header += f" (excerpts around the changes, {plural(len(rows), 'line')} in the file)"
+            numbered, shown_to = [], 0
+            for start, end in rest[0]:
+                if start > shown_to + 1:
+                    numbered.append(f"... lines {shown_to + 1}-{start - 1} not shown ...")
+                numbered += [f"L{index} | {rows[index - 1]}" for index in range(start, end + 1)]
+                shown_to = end
+            if shown_to < len(rows):
+                numbered.append(f"... lines {shown_to + 1}-{len(rows)} not shown ...")
+        blocks.append(header + "\n" + "\n".join(numbered))
     return "\n\n".join(blocks)
 
 
-def render_limits(diff: Diff, skipped_context: list[str]) -> str:
+def render_limits(diff: Diff, skipped_context: list[str], excerpted: Iterable[str] = ()) -> str:
     notes = ["Nothing from this pull request was executed. You see text only."]
     if diff.unreviewable:
         notes.append("GitHub returned no complete text patch for these changed files, so they are not shown: "
                      + ", ".join(json.dumps(p, ensure_ascii=False) for p in diff.unreviewable))
+    if diff.rebuilt:
+        notes.append("GitHub returned no complete patch for these files, so their diff was computed from the "
+                     "file contents at the merge base and the head commit: "
+                     + ", ".join(json.dumps(p, ensure_ascii=False) for p in diff.rebuilt))
     if diff.unchanged:
         notes.append("Renamed or mode-only changes without text changes: "
                      + ", ".join(json.dumps(p, ensure_ascii=False) for p in diff.unchanged))
+    excerpted = list(excerpted)
+    if excerpted:
+        notes.append("Too large to include whole, so only the code around each change is included for: "
+                     + ", ".join(excerpted))
     if skipped_context:
         notes.append("Full text not included for: " + ", ".join(skipped_context))
     return "\n".join(notes)
 
 
 def build_prompt(*, repo: str, pr: dict, diff: Diff, context, skipped_context, priors, rules: str,
-                 boundary: str) -> str:
+                 boundary: str, excerpted: Iterable[str] = ()) -> str:
     def block(name: str, content: str, trust: str = "untrusted") -> str:
         return f"<<{name} {trust} {boundary}>>\n{content.rstrip()}\n<<end {name} {boundary}>>"
 
@@ -356,7 +430,7 @@ def build_prompt(*, repo: str, pr: dict, diff: Diff, context, skipped_context, p
         f"Author: {pr['user']['login']} ({pr.get('author_association') or 'NONE'}). "
         f"Base branch: {pr['base']['ref']}. Head commit: {pr['head']['sha']}.",
         block("project_rules", rules, "trusted"),
-        block("review_limits", render_limits(diff, skipped_context), "trusted"),
+        block("review_limits", render_limits(diff, skipped_context, excerpted), "trusted"),
         block("pull_request_description", clip(description, MAX_DESCRIPTION_CHARS)),
         block("prior_findings", render_priors(priors) or "None."),
         block("changed_files_at_head", render_context(context) or "None available."),
@@ -714,30 +788,101 @@ def outsider_daily_limit() -> int:
         raise SystemExit("The CLAUDE_REVIEW_OUTSIDER_DAILY_LIMIT variable must be a whole number.") from None
 
 
+def read_text(ctx: Context, path: str, ref: str, limit: int | None = None) -> str:
+    """A file's text at ref. Raises GitHubError, or ValueError for large or non-UTF-8 files."""
+    data = ctx.gh.raw(f"repos/{ctx.repo}/contents/{urllib.parse.quote(path)}?ref={ref}")
+    if limit is not None and len(data) > limit:
+        raise ValueError("file too large")
+    return data.decode("utf-8")
+
+
+def rebuild_missing_patches(ctx: Context, pr: dict, files: list[dict], diff: Diff) -> list[dict]:
+    """Diff the files whose patch GitHub omitted or truncated, while the numbered diff stays in its limit."""
+    missing = set(diff.unreviewable)
+    if not missing:
+        return files
+    head = pr["head"]["sha"]
+    try:
+        # The pull request diff is against the merge base, not the current tip of the base branch.
+        base = ctx.gh.get(f"repos/{ctx.repo}/compare/{pr['base']['sha']}...{head}")["merge_base_commit"]["sha"]
+    except (GitHubError, KeyError, TypeError):
+        return files
+    result, size = list(files), len(diff.text.encode())
+    for index, file in enumerate(files):
+        if file["filename"] not in missing or file.get("status") not in ("added", "modified", "renamed",
+                                                                          "changed", "removed"):
+            continue
+        try:
+            old = "" if file["status"] == "added" else read_text(
+                ctx, file.get("previous_filename") or file["filename"], base, MAX_REBUILD_FILE_BYTES)
+            new = "" if file["status"] == "removed" else read_text(
+                ctx, file["filename"], head, MAX_REBUILD_FILE_BYTES)
+        except (GitHubError, ValueError):
+            continue  # binary, too large or unavailable: stays unreviewed and fails the gate
+        rebuilt = rebuild_patch(file, old, new)
+        if rebuilt is None:
+            continue
+        extra = len(number_diff([rebuilt]).text.encode()) + 1
+        if size + extra > MAX_DIFF_BYTES:
+            continue
+        result[index], size = rebuilt, size + extra
+    return result
+
+
 def fetch_context(ctx: Context, head: str, files: list[dict], diff: Diff):
-    context, skipped, budget = [], [], MAX_CONTEXT_BYTES
+    """Returns (context, skipped, excerpted).
+
+    Whole files go in, smallest first, while they fit the budget. A file that
+    no longer fits is shown around its changes instead, so a large file is
+    still reviewed with its surroundings rather than through the diff alone.
+    """
     shown = set(diff.paths)
+    labels: dict[str, str] = {}
+    rows: dict[str, list[str]] = {}
+    texts: dict[str, str] = {}
+    skipped: list[str] = []
     for file in files:
         path = file["filename"]
         if path not in shown or file.get("status") == "removed":
             continue
-        label = json.dumps(path, ensure_ascii=False)
+        label = labels[path] = json.dumps(path, ensure_ascii=False)
         try:
-            data = ctx.gh.raw(f"repos/{ctx.repo}/contents/{urllib.parse.quote(path)}?ref={head}")
+            texts[path] = read_text(ctx, path, head)
         except GitHubError:
             skipped.append(f"{label} (not available)")
             continue
-        if len(data) > min(MAX_CONTEXT_FILE_BYTES, budget):
-            skipped.append(f"{label} (too large)")
-            continue
-        try:
-            text = data.decode("utf-8")
-        except UnicodeDecodeError:
+        except ValueError:
             skipped.append(f"{label} (not UTF-8 text)")
             continue
-        context.append((path, text))
-        budget -= len(data)
-    return context, skipped
+        rows[path] = texts[path].split("\n")
+
+    def cost(lines: list[str]) -> int:
+        return sum(len(line.encode()) + CONTEXT_LINE_OVERHEAD for line in lines)
+
+    order = list(texts)
+    chosen: dict[str, list[tuple[int, int]] | None] = {}
+    budget = MAX_CONTEXT_BYTES
+    for path in sorted(order, key=lambda p: cost(rows[p])):
+        if cost(rows[path]) <= budget:
+            chosen[path] = None
+            budget -= cost(rows[path])
+    excerpted: list[str] = []
+    for path in order:
+        if path in chosen:
+            continue
+        for margin in EXCERPT_MARGINS:
+            ranges = excerpt_ranges(diff.anchors.get(path, ()), len(rows[path]), margin)
+            needed = sum(cost(rows[path][start - 1:end]) for start, end in ranges)
+            if ranges and needed <= budget:
+                chosen[path] = ranges
+                budget -= needed
+                excerpted.append(f"{labels[path]} ({margin} lines around each change)")
+                break
+        else:
+            skipped.append(f"{labels[path]} (too large)")
+    context = [(path, texts[path]) if chosen[path] is None else (path, texts[path], chosen[path])
+               for path in order if path in chosen]
+    return context, skipped, excerpted
 
 
 def prepare(ctx: Context, out_dir: Path, now: dt.datetime) -> str:
@@ -782,6 +927,9 @@ def prepare(ctx: Context, out_dir: Path, now: dt.datetime) -> str:
         if len(diff.text.encode()) > MAX_DIFF_BYTES:
             raise Stop("Diff too large to review",
                        f"The numbered diff is larger than {MAX_DIFF_BYTES:,} bytes. Split the pull request.")
+        if diff.unreviewable:
+            files = rebuild_missing_patches(ctx, pr, files, diff)
+            diff = number_diff(files)
     except Stop as error:
         body = render_summary(head=head, model=model, title="not completed",
                               lead=f"{error.description}. {error.note} Commit `{head}`.",
@@ -802,10 +950,10 @@ def prepare(ctx: Context, out_dir: Path, now: dt.datetime) -> str:
 
     threads = ctx.fetch_threads()
     priors = select_priors(threads, ctx.is_maintainer)
-    context, skipped = fetch_context(ctx, head, files, diff)
+    context, skipped, excerpted = fetch_context(ctx, head, files, diff)
     prompt = build_prompt(repo=ctx.repo, pr=pr, diff=diff, context=context, skipped_context=skipped,
                           priors=priors, rules=(HERE / "rules.md").read_text(encoding="utf-8"),
-                          boundary=secrets.token_hex(8))
+                          boundary=secrets.token_hex(8), excerpted=excerpted)
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / "prompt.txt").write_text(prompt, encoding="utf-8")
     (out_dir / "instructions.md").write_text((HERE / "instructions.md").read_text(encoding="utf-8"),
@@ -869,6 +1017,15 @@ def post_findings(ctx: Context, head: str, line_findings: list[Finding], file_fi
     return rejected
 
 
+def status_reply_lead(status: str, head: str) -> str:
+    return f"{status.capitalize()} as of `{head[:12]}`."
+
+
+def has_bot_reply(thread: Thread, lead: str) -> bool:
+    """True when this reviewer already posted a reply that starts with lead in the thread."""
+    return any(login in BOT_LOGINS and body.startswith(lead) for login, body in thread.replies)
+
+
 def reopen_threads(ctx: Context, threads: list[Thread], skip: set[str]) -> int:
     count = 0
     for thread in threads:
@@ -902,7 +1059,10 @@ def apply_review(ctx: Context, plan: dict, raw, threads: list[Thread], head: str
             ctx.unresolve(thread)  # take the resolution over from the author
         # Resolve first: if GitHub refuses, no reply is left behind to be posted again by a re-run.
         ctx.resolve(thread)
-        ctx.reply(thread, f"{status.capitalize()} as of `{head[:12]}`." + (f" {plain(note)}" if note else ""))
+        lead = status_reply_lead(status, head)
+        if not has_bot_reply(thread, lead):
+            # A run that replied and then failed, or a manual re-run of the same commit, already said this.
+            ctx.reply(thread, lead + (f" {plain(note)}" if note else ""))
         handled.add(thread.id)
         changes[status] += 1
         if status == "withdrawn" and thread.severity == "blocking":

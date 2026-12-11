@@ -18,6 +18,7 @@ sys.modules[SPEC.name] = review
 SPEC.loader.exec_module(review)
 
 HEAD = "a" * 40
+BASE = "e" * 40
 NOW = dt.datetime(2026, 12, 10, 12, 0, tzinfo=dt.timezone.utc)
 
 
@@ -256,7 +257,7 @@ class FakeGitHub:
     def __init__(self, *, threads=(), files=(), contents=None, author_association="OWNER",
                  collaborators=("owner",)):
         self.pr = {"number": 1, "state": "open", "title": "Change", "body": "", "user": {"login": "owner"},
-                   "author_association": author_association, "base": {"ref": "master"},
+                   "author_association": author_association, "base": {"ref": "master", "sha": "f" * 40},
                    "head": {"sha": HEAD}, "changed_files": len(files)}
         self.files = list(files)
         self.contents = contents or {}
@@ -269,10 +270,13 @@ class FakeGitHub:
         self.comments = []
         self.reject_review = False
         self.refuse_resolve = False
+        self.raw_reads = []
 
     def get(self, path):
         if path == "repos/o/r/pulls/1":
             return self.pr
+        if "/compare/" in path:
+            return {"merge_base_commit": {"sha": BASE}}
         if "/collaborators/" in path:
             login = path.split("/collaborators/")[1].split("/")[0]
             if login not in self.collaborators:
@@ -281,7 +285,10 @@ class FakeGitHub:
         raise AssertionError(path)
 
     def raw(self, path):
-        name = path.split("/contents/")[1].split("?")[0]
+        name, ref = path.split("/contents/")[1].split("?ref=")
+        self.raw_reads.append((name, ref))
+        if f"{name}@{ref}" in self.contents:
+            return self.contents[f"{name}@{ref}"].encode()
         if name not in self.contents:
             raise review.GitHubError(404, "missing")
         return self.contents[name].encode()
@@ -507,6 +514,77 @@ class FlowTests(unittest.TestCase):
         self.assertIn("publish failed: GitHub API error 200: FORBIDDEN: Resource not accessible",
                       output.getvalue())
         self.assertEqual(gh.statuses[-1]["state"], "error")
+
+    def test_status_reply_is_not_posted_twice_for_the_same_commit(self):
+        # A run replied "Fixed" and then failed to resolve; the re-run of the same commit must only resolve.
+        gh = FakeGitHub(files=self.files(), contents={}, threads=[
+            thread_node("T1", blocking("Old bug."), replies=[
+                ("github-actions", f"Fixed as of `{HEAD[:12]}`. Guarded now.")]),
+            thread_node("T2", blocking("Other bug."), replies=[
+                ("github-actions", f"Fixed as of `{'b' * 12}`. Earlier commit."),
+                ("github-actions", "Reopened: only a maintainer can dismiss a blocking finding.")]),
+        ])
+        ctx = make_context(gh)
+        review.prepare(ctx, self.out, NOW)
+        plan = json.loads((self.out / "plan.json").read_text())
+        raw = {"summary": "s", "prior": [{"id": "P1", "status": "fixed", "note": "Guarded."},
+                                         {"id": "P2", "status": "fixed", "note": "Done."}], "findings": []}
+        self.assertEqual(review.publish(ctx, mode="review", head=HEAD, plan=plan, raw=raw, review_ok=True),
+                         "success")
+        self.assertTrue(gh.threads["T1"]["isResolved"])
+        self.assertTrue(gh.threads["T2"]["isResolved"])
+        self.assertEqual(gh.replies, [f"Fixed as of `{HEAD[:12]}`. Done."])
+
+        # A second publish of the same review changes nothing.
+        review.publish(ctx, mode="review", head=HEAD, plan=plan, raw=raw, review_ok=True)
+        self.assertEqual(len(gh.replies), 1)
+
+    def test_large_file_is_reviewed_whole_or_around_its_changes(self):
+        big = "\n".join(f"value_{n} = compute({n})  # padding to make the file large" for n in range(1, 8001))
+        files = [patch_file("big.py", "@@ -4000,3 +4000,3 @@\n value_4000 = compute(4000)  # padding to make the "
+                                      "file large\n-old\n+value_4001 = compute(4001)  # padding to make the file "
+                                      "large\n value_4002 = compute(4002)  # padding to make the file large", 1, 1),
+                 patch_file("app.py", "@@ -1,2 +1,3 @@\n a\n+b\n c", 1, 0)]
+        gh = FakeGitHub(files=files, contents={"big.py": big, "app.py": "a\nb\nc"})
+        ctx = make_context(gh)
+        self.assertEqual(review.prepare(ctx, self.out, NOW), "review")
+        prompt = (self.out / "prompt.txt").read_text()
+        self.assertIn('FILE "app.py"\nL1 | a\nL2 | b\nL3 | c', prompt)
+        self.assertIn('FILE "big.py" (excerpts around the changes, 8000 lines in the file)', prompt)
+        self.assertIn("... lines 1-3919 not shown ...", prompt)
+        self.assertIn("L3920 | value_3920", prompt)
+        self.assertIn("L4082 | value_4082", prompt)
+        self.assertIn("... lines 4083-8000 not shown ...", prompt)
+        self.assertIn('only the code around each change is included for: "big.py" (80 lines around each change)',
+                      prompt)
+
+        # A file that fits the larger budget is now sent whole.
+        medium = "\n".join(f"value_{n} = compute({n})" for n in range(1, 3001))  # ~80 KB, over the old 40 KB cap
+        gh = FakeGitHub(files=files[:1], contents={"big.py": medium})
+        review.prepare(make_context(gh), self.out, NOW)
+        prompt = (self.out / "prompt.txt").read_text()
+        self.assertIn('FILE "big.py"\nL1 | value_1', prompt)
+        self.assertIn("L3000 | value_3000", prompt)
+        self.assertNotIn("excerpts", prompt)
+
+    def test_file_without_a_github_patch_is_diffed_from_its_contents(self):
+        old = "\n".join(f"line {n}" for n in range(1, 101)) + "\n"
+        new = old.replace("line 50\n", "line fifty\n")
+        files = [{"filename": "big.py", "additions": 1, "deletions": 1, "changes": 2, "status": "modified"},
+                 {"filename": "logo.png", "additions": 0, "deletions": 0, "changes": 3, "status": "added"}]
+        gh = FakeGitHub(files=files, contents={f"big.py@{BASE}": old, f"big.py@{HEAD}": new})
+        gh.raw = lambda path, _raw=gh.raw: (b"\xff\xfe" if "logo.png" in path else _raw(path))
+        ctx = make_context(gh)
+        self.assertEqual(review.prepare(ctx, self.out, NOW), "review")
+        plan = json.loads((self.out / "plan.json").read_text())
+        self.assertEqual(plan["paths"], ["big.py"])
+        self.assertEqual(plan["unreviewable"], ["logo.png"])
+        self.assertIn(50, plan["anchors"]["big.py"])
+        prompt = (self.out / "prompt.txt").read_text()
+        self.assertIn("+ L50 | line fifty", prompt)
+        self.assertIn("\n-line 50\n", prompt)
+        self.assertIn('diff was computed from the file contents at the merge base and the head commit: "big.py"',
+                      prompt)
 
     def test_rejected_review_falls_back_to_single_comments(self):
         gh = FakeGitHub(files=self.files(), contents={})
