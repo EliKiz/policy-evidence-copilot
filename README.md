@@ -19,16 +19,17 @@ models. All inference runs on CPU. Supply your own chunked JSON using
 `text` pairs in the [Riverglass format](data/retrieval_v1/corpus.json).
 
 Dense search selects 20 candidates. The cross-encoder reranks them and Qwen
-reads the first five. Each answer statement cites a stable passage ID, and
+reads the first five. It constructs an extractive answer by selecting sentence IDs.
+The application copies the selected sentences verbatim and appends stable passage IDs. Each source in
 the JSON includes the exact text of each cited passage. A second Qwen pass
-checks the answer against its cited evidence. This check can still make
+returns one verdict on the complete answer with each statement paired with its cited passage. This check can still make
 semantic errors. Insufficient evidence produces an explicit abstention.
 Malformed citations or an unreadable verdict produce an unverified response.
 
 Run `python evaluate_answers.py --output answer-report.json` to inspect all
 21 development cases, their generated answers, citations, and expected source
 IDs. The evaluation counts answers on unanswerable questions and reports
-correct refusals separately from malformed output. A match to a labeled source
+correct refusals separately from malformed output. It distinguishes direct model refusals from drafts rejected during verification. A match to a labeled source
 does not establish that every generated claim is correct.
 
 ## Offline lexical baseline
