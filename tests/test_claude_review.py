@@ -151,7 +151,7 @@ class ThreadTests(unittest.TestCase):
         ]
         states = {t.id: review.thread_state(t, self.is_maintainer) for t in review.parse_threads(nodes)}
         self.assertEqual(states, {"open": "open", "bot": "closed", "owner": "dismissed",
-                                  "author-blocking": "reopen", "author-important": "author-resolved"})
+                                  "author-blocking": "reopen", "author-important": "reopen"})
 
     def test_active_priors_come_first_and_are_capped(self):
         nodes = [thread_node(f"S{i}", important("x"), resolved=True, resolved_by="owner") for i in range(5)]
@@ -479,6 +479,19 @@ class FlowTests(unittest.TestCase):
         review.publish(ctx, mode="review", head=HEAD, plan=plan, raw=raw, review_ok=True)
         review.publish(ctx, mode="review", head=HEAD, plan=plan, raw=raw, review_ok=True)
         self.assertEqual(len(gh.reviews), 1)
+
+    def test_author_cannot_dismiss_an_important_finding(self):
+        gh = FakeGitHub(files=self.files(), contents={}, author_association="CONTRIBUTOR", threads=[
+            thread_node("T1", important("Missing test."), resolved=True, resolved_by="contributor")])
+        ctx = make_context(gh)
+        review.prepare(ctx, self.out, NOW)
+        plan = json.loads((self.out / "plan.json").read_text())
+        self.assertEqual(plan["prior_ids"], {"P1": "T1"})
+        raw = {"summary": "s", "prior": [{"id": "P1", "status": "open", "note": ""}], "findings": []}
+        self.assertEqual(review.publish(ctx, mode="review", head=HEAD, plan=plan, raw=raw, review_ok=True),
+                         "failure")
+        self.assertFalse(gh.threads["T1"]["isResolved"])
+        self.assertIn("only a maintainer can dismiss a finding", gh.replies[0])
 
     def test_author_cannot_dismiss_a_blocking_finding(self):
         gh = FakeGitHub(files=self.files(), contents={}, author_association="CONTRIBUTOR", threads=[

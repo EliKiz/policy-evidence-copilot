@@ -327,14 +327,15 @@ def parse_threads(nodes: Iterable[dict]) -> list[Thread]:
 
 
 def thread_state(thread: Thread, is_maintainer: Callable[[str], bool]) -> str:
-    """open, reopen (author resolved a blocking finding), closed, dismissed or author-resolved."""
+    """open, reopen (resolved by someone who cannot dismiss it), closed or dismissed."""
     if not thread.resolved:
         return "open"
     if thread.resolved_by in BOT_LOGINS:
         return "closed"
     if thread.resolved_by and is_maintainer(thread.resolved_by):
         return "dismissed"
-    return "reopen" if thread.severity == "blocking" else "author-resolved"
+    # Any open finding prevents approval, so only a maintainer can dismiss one, whatever its severity.
+    return "reopen"
 
 
 def select_priors(threads: list[Thread], is_maintainer) -> list[tuple[str, Thread, str]]:
@@ -352,10 +353,9 @@ def select_priors(threads: list[Thread], is_maintainer) -> list[tuple[str, Threa
 
 STATE_TEXT = {
     "open": "open",
-    "reopen": "open (the author resolved it, but only a maintainer can dismiss a blocking finding)",
+    "reopen": "open (the author resolved it, but only a maintainer can dismiss a finding)",
     "closed": "closed by an earlier review as fixed or withdrawn",
     "dismissed": "dismissed by a maintainer",
-    "author-resolved": "resolved by the author",
 }
 
 
@@ -577,8 +577,9 @@ def render_summary(*, head: str, model: str, title: str, lead: str, report: dict
         if report.get("unreviewable"):
             parts.append("**Not reviewed:** " + ", ".join(plain(p) for p in report["unreviewable"])
                          + ". GitHub returned no complete text patch, so a maintainer must review these files.")
-    parts.append("<sub>Maintainers: resolve a thread to dismiss a finding, then re-run this workflow to refresh "
-                 "the verdict. Run the workflow manually with the pull request number for a fresh review.</sub>")
+    parts.append("<sub>Maintainers: to dismiss a finding, resolve its thread, then run this workflow manually with "
+                 "the pull request number for a fresh review. A plain re-run only refreshes the verdict and cannot "
+                 "approve a commit whose review had findings.</sub>")
     return "\n\n".join(p for p in parts if p) + "\n" + encode_state(state)
 
 
@@ -1032,7 +1033,7 @@ def reopen_threads(ctx: Context, threads: list[Thread], skip: set[str]) -> int:
         if thread.id in skip or thread_state(thread, ctx.is_maintainer) != "reopen":
             continue
         ctx.unresolve(thread)
-        ctx.reply(thread, "Reopened: only a maintainer can dismiss a blocking finding. Fix the code, or ask a "
+        ctx.reply(thread, "Reopened: only a maintainer can dismiss a finding. Fix the code, or ask a "
                           "maintainer to review this thread.")
         count += 1
     return count
