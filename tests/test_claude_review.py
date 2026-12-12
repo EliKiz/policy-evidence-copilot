@@ -426,6 +426,31 @@ class FlowTests(unittest.TestCase):
                          "failure")
         self.assertEqual(len(gh.reviews), 2)
 
+    def test_mismatched_review_input_cannot_approve(self):
+        gh = FakeGitHub(files=self.files())
+        ctx = make_context(gh)
+        raw = {"summary": "Clean.", "findings": [], "prior": []}
+        result = review.publish(ctx, mode="review", head=HEAD, plan={"head_sha": "b" * 40},
+                                raw=raw, review_ok=True)
+        self.assertEqual(result, "error")
+        self.assertFalse(gh.reviews)
+        self.assertNotIn("success", [status["state"] for status in gh.statuses])
+
+    def test_head_change_or_closure_before_approval_stops_publication(self):
+        gh = FakeGitHub(files=self.files())
+        ctx = make_context(gh)
+        review.prepare(ctx, self.out, NOW)
+        plan = json.loads((self.out / "plan.json").read_text())
+        raw = {"summary": "Clean.", "findings": [], "prior": []}
+        for change in ({"head": {"sha": "b" * 40}}, {"state": "closed"}):
+            with self.subTest(change=change), mock.patch.object(
+                gh, "get", side_effect=[gh.pr, {**gh.pr, **change}]
+            ):
+                result = review.publish(ctx, mode="review", head=HEAD, plan=plan, raw=raw, review_ok=True)
+                self.assertEqual(result, "stale")
+                self.assertFalse(gh.reviews)
+                self.assertNotIn("success", [status["state"] for status in gh.statuses])
+
     def test_incomplete_review_and_missing_approval_fail_closed(self):
         gh = FakeGitHub(files=self.files())
         ctx = make_context(gh)
