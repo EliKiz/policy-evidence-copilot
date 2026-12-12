@@ -53,8 +53,10 @@ cannot end it early.
 - Copy the exact FILE path and an `L` number shown in the numbered diff.
 - Use line 0 when a finding concerns a changed file but no single shown line.
 - Use an empty path only for a finding about the pull request as a whole.
-  Such findings are never treated as blocking, so attach blocking findings to
-  a changed file.
+  Prefer the changed line that causes a problem, even when the problem shows
+  in a file this pull request does not change. A finding about the whole pull
+  request or an unchanged file is posted on the first changed file and blocks
+  like any other finding.
 
 ## Writing
 

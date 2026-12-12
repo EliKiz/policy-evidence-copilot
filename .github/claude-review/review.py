@@ -491,6 +491,15 @@ def parse_review(raw, *, open_ids: set[str], diff_paths: set[str], anchors: dict
             finding.placement = "line"
         elif path in diff_paths:
             finding.placement = "file"
+        elif diff_paths:
+            # A finding about the whole pull request or an unchanged file goes on a
+            # thread of the first changed file: it blocks like any other finding, and
+            # a maintainer can dismiss it by resolving that thread.
+            where = f"the file {path}, which this pull request does not change" if path else \
+                "the pull request as a whole"
+            finding = Finding(sorted(diff_paths)[0], 0, severity,
+                              clip(f"About {where}: {finding.body}", MAX_BODY_CHARS))
+            finding.placement = "file"
         elif severity == "blocking":
             # Without a thread nobody could dismiss it, so it cannot gate the merge.
             finding.severity, finding.downgraded = "important", True

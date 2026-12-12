@@ -203,7 +203,9 @@ author, commit, verdict marker and latest decision before setting both
 `Claude review` and `Claude approval` to success. Open findings of either
 severity, failed reviews and changed files that could not be reviewed as text
 (binary files, files over 1 MB, or a diff that would not fit) prevent
-approval. A refresh can verify an existing approval only. Run a fresh review
+approval. A finding about the pull request as a whole, or about a file it does
+not change, is posted as a thread on the first changed file, so it blocks like
+any other finding and a maintainer can dismiss it the same way. A refresh can verify an existing approval only. Run a fresh review
 after addressing findings. A new commit needs its own approval.
 
 **Who can dismiss a finding.** A maintainer resolves the thread, then runs
