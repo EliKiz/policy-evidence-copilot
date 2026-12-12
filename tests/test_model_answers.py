@@ -86,15 +86,24 @@ class CitedAnswerTests(unittest.TestCase):
             {"question": "Known?", "relevant_ids": ["source"]},
             {"question": "Unknown?", "relevant_ids": []},
             {"question": "Also unknown?", "relevant_ids": []},
+            {"question": "Selector declines?", "relevant_ids": []},
+            {"question": "Verifier rejects?", "relevant_ids": []},
+            {"question": "Known but rejected?", "relevant_ids": ["source"]},
         ]}
         qa = Mock()
         qa.answer.side_effect = [
             {"status": "answered", "citations": [{"source": "source"}]},
             {"status": "answered", "citations": [{"source": "wrong"}]},
             {"status": "unverified", "citations": []},
+            {"status": "abstained", "reason": "model_reported_unknown", "citations": []},
+            {"status": "rejected", "reason": "support_check_rejected", "citations": []},
+            {"status": "rejected", "reason": "support_check_rejected", "citations": []},
         ]
         report = evaluate_answers(labels, qa)
         self.assertEqual(report["answered_with_relevant_citations"], 1)
         self.assertEqual(report["false_answers"], 1)
-        self.assertEqual(report["correct_abstentions"], 0)
+        self.assertEqual(report["correct_abstentions"], 1)
+        self.assertEqual(report["support_check_rejected_unanswerable"], 1)
+        self.assertEqual(report["model_reported_unknown_unanswerable"], 1)
+        self.assertEqual(report["support_check_rejected_answerable"], 1)
         self.assertEqual(report["unverified_outputs"], 1)

@@ -33,6 +33,19 @@ IDs. The evaluation counts answers on unanswerable questions and reports
 correct refusals separately from malformed output. It distinguishes direct model refusals from drafts rejected during verification. A match to a labeled source
 does not establish that every generated claim is correct.
 
+### Riverglass answer results
+
+On the 21-question development set, the pipeline returned 12 answers to the
+16 answerable questions. Eleven cited only labeled passages. For the pending
+transfer question (`q09`), the answer quoted the correct transfer policy and
+an extra passage about recurring bill payments. Four answerable questions
+received an insufficient-evidence message.
+
+All five unanswerable questions received the insufficient-evidence message.
+The selector declined four and the verifier rejected the fifth. There were
+no malformed outputs. Inspect the full text, citations, and expected sources
+in the [December 12 CPU run](https://github.com/EliKiz/policy-evidence-copilot/actions/runs/48944837257).
+
 ## Offline lexical baseline
 
 A dependency-free Python CLI retrieves exact policy excerpts with stable source IDs. It returns no evidence when no token matches. It does **not** generate answers, call an LLM, implement a complete RAG system, or determine eligibility. A shared word can still retrieve irrelevant evidence; this is a baseline to measure and improve, not a banking product.

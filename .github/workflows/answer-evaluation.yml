@@ -66,6 +66,6 @@ jobs:
           withheld = report["correct_abstentions"] + report["support_check_rejected_unanswerable"]
           if report["false_answers"] or withheld != report["unanswerable"]:
               sys.exit("Expected an explicit abstention on every unanswerable development query")
-          if report["answered_with_relevant_citations"] < 6 or report["unverified_outputs"] > 1:
-              sys.exit("Expected at least six answers with relevant citations and at most one malformed output")
+          if report["answered_with_relevant_citations"] < 11 or report["unverified_outputs"] > 0:
+              sys.exit("Expected at least eleven answers with relevant citations and no malformed output")
           PYTHON
