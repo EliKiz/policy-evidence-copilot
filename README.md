@@ -2,7 +2,51 @@
 
 Independent portfolio project using **synthetic data only**. No employer code, documents, customers, or proprietary policies. AI-assisted development is disclosed in the commit history.
 
-## Current milestone: offline retrieval baseline
+## Ask a question with citations
+
+In a Python 3.11 virtual environment, install the model dependencies and ask a
+question about the bundled synthetic Riverglass policies.
+
+```sh
+python -m pip install -r requirements-embeddings.txt
+python model_answers.py "How long does it usually take to mail a replacement?"
+python model_answers.py "What monthly fee will I pay for international card purchases?"
+```
+
+The first run downloads the pinned embedding, reranking and Qwen2.5-1.5B-Instruct
+models. All inference runs on CPU. Supply your own chunked JSON using
+`--corpus path/to/corpus.json`, with a `passages` array of unique `id` and
+`text` pairs in the [Riverglass format](data/retrieval_v1/corpus.json).
+
+Dense search selects 20 candidates. The cross-encoder reranks them and Qwen
+reads the first five. It constructs an extractive answer by selecting sentence IDs.
+The application copies those sentences and appends stable passage IDs.
+The JSON includes the full source text so a reader can check the context.
+Qwen checks the complete selection for sufficiency. If a selected sentence
+omits context, it can check the full text of the same cited passages once. It can
+still misjudge relevance or omit details. If the selector finds no answer or the verifier rejects a selection, the user sees an explicit insufficient-evidence message. The report distinguishes these outcomes as `abstained` and `rejected`.
+Malformed citations or an unreadable verdict produce an unverified response.
+
+Run `python evaluate_answers.py --output answer-report.json` to inspect all
+21 development cases, their generated answers, citations, and expected source
+IDs. The evaluation counts answers on unanswerable questions and reports
+correct refusals separately from malformed output. It distinguishes direct model refusals from drafts rejected during verification. A match to a labeled source
+does not establish that every generated claim is correct.
+
+### Riverglass answer results
+
+On the 21-question development set, the pipeline returned 12 answers to the
+16 answerable questions. Eleven cited only labeled passages. For the pending
+transfer question (`q09`), the answer quoted the correct transfer policy and
+an extra passage about recurring bill payments. Four answerable questions
+received an insufficient-evidence message.
+
+All five unanswerable questions received the insufficient-evidence message.
+The selector declined four and the verifier rejected the fifth. There were
+no malformed outputs. Inspect the full text, citations, and expected sources
+in the [December 12 CPU run](https://github.com/EliKiz/policy-evidence-copilot/actions/runs/48944837257).
+
+## Offline lexical baseline
 
 A dependency-free Python CLI retrieves exact policy excerpts with stable source IDs. It returns no evidence when no token matches. It does **not** generate answers, call an LLM, implement a complete RAG system, or determine eligibility. A shared word can still retrieve irrelevant evidence; this is a baseline to measure and improve, not a banking product.
 
@@ -18,7 +62,7 @@ Example: the first excerpt for `proof of address` is `synthetic/identity/v1#1`. 
 ## Design
 
 Question -> lowercase tokenization -> weighted lexical ranking -> exact excerpts + source IDs.
-Weights use corpus document frequency; ranking ties use source ID. Data is trusted local fixture content. Document instructions are never executed. A future LLM adapter must treat retrieved documents as untrusted and validate output citations.
+Weights use corpus document frequency; ranking ties use source ID. Data is trusted local fixture content. Document instructions are never executed. The model answer command treats retrieved documents as untrusted evidence.
 
 ## Agreed target: complete RAG
 
@@ -30,8 +74,7 @@ before and after re-ranking using Hit@5, Recall@5, MRR@5 and candidate recall.
 `retrieval_metrics.py` implements top-five metrics with boundary tests. The
 versioned synthetic development corpus provides a first comparison baseline.
 The dense baseline adds pretrained embeddings and exact cosine search.
-A cross-encoder reranks the dense shortlist in the benchmark. Model answering
-is a later milestone. Other
+A cross-encoder reranks the dense shortlist for both evaluation and cited answers. Other
 portfolio projects, UI expansion, and tracing are deferred until the RAG
 criteria are met.
 
