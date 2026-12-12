@@ -327,14 +327,15 @@ def parse_threads(nodes: Iterable[dict]) -> list[Thread]:
 
 
 def thread_state(thread: Thread, is_maintainer: Callable[[str], bool]) -> str:
-    """open, reopen (author resolved a blocking finding), closed, dismissed or author-resolved."""
+    """open, reopen (resolved by someone who cannot dismiss it), closed or dismissed."""
     if not thread.resolved:
         return "open"
     if thread.resolved_by in BOT_LOGINS:
         return "closed"
     if thread.resolved_by and is_maintainer(thread.resolved_by):
         return "dismissed"
-    return "reopen" if thread.severity == "blocking" else "author-resolved"
+    # Any open finding prevents approval, so only a maintainer can dismiss one, whatever its severity.
+    return "reopen"
 
 
 def select_priors(threads: list[Thread], is_maintainer) -> list[tuple[str, Thread, str]]:
@@ -352,10 +353,9 @@ def select_priors(threads: list[Thread], is_maintainer) -> list[tuple[str, Threa
 
 STATE_TEXT = {
     "open": "open",
-    "reopen": "open (the author resolved it, but only a maintainer can dismiss a blocking finding)",
+    "reopen": "open (the author resolved it, but only a maintainer can dismiss a finding)",
     "closed": "closed by an earlier review as fixed or withdrawn",
     "dismissed": "dismissed by a maintainer",
-    "author-resolved": "resolved by the author",
 }
 
 
@@ -1032,7 +1032,7 @@ def reopen_threads(ctx: Context, threads: list[Thread], skip: set[str]) -> int:
         if thread.id in skip or thread_state(thread, ctx.is_maintainer) != "reopen":
             continue
         ctx.unresolve(thread)
-        ctx.reply(thread, "Reopened: only a maintainer can dismiss a blocking finding. Fix the code, or ask a "
+        ctx.reply(thread, "Reopened: only a maintainer can dismiss a finding. Fix the code, or ask a "
                           "maintainer to review this thread.")
         count += 1
     return count
