@@ -1,0 +1,70 @@
+name: Cited answer evaluation
+on:
+  pull_request:
+    paths:
+      - 'benchmark_retrieval.py'
+      - 'dense_retrieval.py'
+      - 'reranking.py'
+      - 'requirements-embeddings.txt'
+      - 'model_answers.py'
+      - 'evaluate_answers.py'
+      - 'retrieval_metrics.py'
+      - 'copilot.py'
+      - 'data/retrieval_v1/**'
+      - '.github/workflows/answer-evaluation.yml'
+  push:
+    branches: [master]
+    paths:
+      - 'benchmark_retrieval.py'
+      - 'dense_retrieval.py'
+      - 'reranking.py'
+      - 'requirements-embeddings.txt'
+      - 'model_answers.py'
+      - 'evaluate_answers.py'
+      - 'retrieval_metrics.py'
+      - 'copilot.py'
+      - 'data/retrieval_v1/**'
+      - '.github/workflows/answer-evaluation.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  evaluate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      HF_HUB_DISABLE_TELEMETRY: '1'
+      OMP_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install CPU inference dependencies
+        run: |
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.10.0
+          python -m pip install -r requirements-embeddings.txt
+      - name: Evaluate cited answers on Riverglass
+        run: python evaluate_answers.py --output "$RUNNER_TEMP/answer-report.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: riverglass-answer-report
+          path: ${{ runner.temp }}/answer-report.json
+          if-no-files-found: error
+      - name: Check answer and abstention regressions
+        run: |
+          python - "$RUNNER_TEMP/answer-report.json" <<'PYTHON'
+          import json
+          import sys
+          from pathlib import Path
+
+          report = json.loads(Path(sys.argv[1]).read_text())
+          if report["correct_abstentions"] != report["unanswerable"]:
+              sys.exit("Expected an explicit abstention on every unanswerable development query")
+          if not report["answered_with_relevant_citations"]:
+              sys.exit("Expected at least one answer with relevant citations")
+          PYTHON
