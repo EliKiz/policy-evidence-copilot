@@ -198,20 +198,31 @@ class ParseReviewTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.parse(None)
 
-    def test_places_findings_and_downgrades_unattached_blocking(self):
+    def test_places_findings_and_hosts_unattached_ones_on_a_changed_file(self):
         _, _, findings = self.parse({"summary": "s", "prior": [], "findings": [
             {"path": "app.py", "line": 3, "severity": "important", "body": "on a line"},
             {"path": "app.py", "line": 99, "severity": "blocking", "body": "line not in diff"},
             {"path": "", "line": 0, "severity": "blocking", "body": "whole PR"},
             {"path": "app.py", "line": True, "severity": "blocking", "body": "boolean line"},
+            {"path": "other.py", "line": 5, "severity": "important", "body": "breaks other"},
         ]})
-        placed = [(f.body, f.placement, f.severity, f.downgraded) for f in findings]
+        placed = [(f.path, f.body, f.placement, f.severity, f.downgraded) for f in findings]
         self.assertEqual(placed, [
-            ("line not in diff", "file", "blocking", False),
-            ("boolean line", "file", "blocking", False),
-            ("on a line", "line", "important", False),
-            ("whole PR", "general", "important", True),
+            ("app.py", "line not in diff", "file", "blocking", False),
+            ("app.py", "About the pull request as a whole: whole PR", "file", "blocking", False),
+            ("app.py", "boolean line", "file", "blocking", False),
+            ("app.py", "on a line", "line", "important", False),
+            ("app.py", "About the file other.py, which this pull request does not change: breaks other",
+             "file", "important", False),
         ])
+
+    def test_unattached_blocking_finding_is_downgraded_without_changed_files(self):
+        _, _, findings = review.parse_review(
+            {"summary": "s", "prior": [], "findings": [{"path": "", "line": 0, "severity": "blocking",
+                                                        "body": "whole PR"}]},
+            open_ids=set(), diff_paths=set(), anchors={})
+        self.assertEqual([(f.placement, f.severity, f.downgraded) for f in findings],
+                         [("general", "important", True)])
 
     def test_ignores_unknown_prior_ids_and_bad_statuses(self):
         _, statuses, _ = self.parse({"summary": "s", "findings": [], "prior": [
@@ -432,6 +443,32 @@ class FlowTests(unittest.TestCase):
         self.assertEqual(review.publish(ctx, mode="verdict", head=HEAD, plan=None, raw=None, review_ok=False),
                          "failure")
         self.assertEqual(len(gh.reviews), 2)
+
+    def test_whole_pr_finding_blocks_until_a_maintainer_dismisses_it(self):
+        gh = FakeGitHub(files=self.files(), contents={"app.py": "a\nb\nc"})
+        ctx = make_context(gh)
+        review.prepare(ctx, self.out, NOW)
+        plan = json.loads((self.out / "plan.json").read_text())
+        raw = {"summary": "s", "prior": [],
+               "findings": [{"path": "", "line": 0, "severity": "important", "body": "The title is vague."}]}
+        self.assertEqual(review.publish(ctx, mode="review", head=HEAD, plan=plan, raw=raw, review_ok=True),
+                         "failure")
+        comment, = gh.comments
+        self.assertEqual((comment["path"], comment["subject_type"]), ("app.py", "file"))
+        self.assertIn("About the pull request as a whole: The title is vague.", comment["body"])
+        self.assertFalse(gh.reviews)
+
+        # The maintainer resolves the thread and starts a fresh review by hand.
+        thread_id, = gh.threads
+        gh.threads[thread_id].update(isResolved=True, resolvedBy={"login": "owner"})
+        os.environ["GITHUB_EVENT_NAME"] = "workflow_dispatch"
+        self.assertEqual(review.prepare(ctx, self.out, NOW), "review")
+        plan = json.loads((self.out / "plan.json").read_text())
+        self.assertIn("dismissed by a maintainer", (self.out / "prompt.txt").read_text())
+        raw = {"summary": "s", "prior": [], "findings": []}
+        self.assertEqual(review.publish(ctx, mode="review", head=HEAD, plan=plan, raw=raw, review_ok=True),
+                         "success")
+        self.assertEqual(gh.reviews[-1]["state"], "APPROVED")
 
     def test_mismatched_review_input_cannot_approve(self):
         gh = FakeGitHub(files=self.files())
