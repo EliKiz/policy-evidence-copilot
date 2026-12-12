@@ -473,6 +473,10 @@ def parse_review(raw, *, open_ids: set[str], diff_paths: set[str], anchors: dict
             statuses[pid] = (status, clip(note.strip(), MAX_NOTE_CHARS) if isinstance(note, str) else "")
     findings: list[Finding] = []
     seen = set()
+    # Findings that cannot go on their own location are posted on this file. A file
+    # with new-side lines still exists at the head commit, so GitHub accepts a
+    # file-level comment on it; a deleted file is used only when nothing else changed.
+    host = next((p for p in sorted(diff_paths) if anchors.get(p)), min(diff_paths, default=None))
     for item in raw.get("findings") if isinstance(raw.get("findings"), list) else []:
         if len(findings) >= MAX_FINDINGS:
             break
@@ -489,16 +493,15 @@ def parse_review(raw, *, open_ids: set[str], diff_paths: set[str], anchors: dict
         finding = Finding(path, line, severity, clip(item["body"].strip(), MAX_BODY_CHARS))
         if line and line in anchors.get(path, ()):
             finding.placement = "line"
-        elif path in diff_paths:
+        elif path in diff_paths and (anchors.get(path) or path == host):
             finding.placement = "file"
-        elif diff_paths:
-            # A finding about the whole pull request or an unchanged file goes on a
-            # thread of the first changed file: it blocks like any other finding, and
-            # a maintainer can dismiss it by resolving that thread.
-            where = f"the file {path}, which this pull request does not change" if path else \
-                "the pull request as a whole"
-            finding = Finding(sorted(diff_paths)[0], 0, severity,
-                              clip(f"About {where}: {finding.body}", MAX_BODY_CHARS))
+        elif host:
+            # A finding about the whole pull request, an unchanged file or a deleted
+            # file goes on a thread of the host file: it blocks like any other
+            # finding, and a maintainer can dismiss it by resolving that thread.
+            where = ("the pull request as a whole" if not path else f"the file {path}" if path in diff_paths
+                     else f"the file {path}, which this pull request does not change")
+            finding = Finding(host, 0, severity, clip(f"About {where}: {finding.body}", MAX_BODY_CHARS))
             finding.placement = "file"
         elif severity == "blocking":
             # Without a thread nobody could dismiss it, so it cannot gate the merge.
