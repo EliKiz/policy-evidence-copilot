@@ -63,7 +63,8 @@ jobs:
           from pathlib import Path
 
           report = json.loads(Path(sys.argv[1]).read_text())
-          if report["false_answers"] or report["correct_abstentions"] != report["unanswerable"]:
+          withheld = report["correct_abstentions"] + report["support_check_rejected_unanswerable"]
+          if report["false_answers"] or withheld != report["unanswerable"]:
               sys.exit("Expected an explicit abstention on every unanswerable development query")
           if report["answered_with_relevant_citations"] < 6 or report["unverified_outputs"] > 1:
               sys.exit("Expected at least six answers with relevant citations and at most one malformed output")

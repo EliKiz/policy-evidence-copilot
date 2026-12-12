@@ -22,14 +22,21 @@ class CitedAnswerTests(unittest.TestCase):
         self.assertEqual(checked[0], CHECK)
         self.assertEqual(checked[1]["statements"][0], {"statement": "The cabin opens at noon.", "passage": self.hits[1].text})
 
-    def test_unsupported_cited_claim_is_withheld(self):
+    def test_verifier_rejects_a_real_source_that_does_not_answer_the_question(self):
         self.model.complete.side_effect = ["[1]", "NO"]
         result = answer_from_evidence("What does admission cost?", self.hits, self.model)
-        self.assertEqual((result["status"], result["citations"]), ("abstained", []))
+        self.assertEqual((result["status"], result["citations"]), ("rejected", []))
         self.assertNotIn("$25", result["answer"])
         self.assertEqual(result["reason"], "support_check_rejected")
         statements = self.model.complete.call_args.args[1]["statements"]
         self.assertEqual(statements, [{"statement": self.hits[0].text, "passage": self.hits[0].text}])
+
+    def test_rechecks_full_cited_passage_when_sentence_omits_a_condition(self):
+        hit = Hit("doc#1", "The library opens at noon. It closes at six.", 0.9)
+        self.model.complete.side_effect = ["[1]", "NO", "YES"]
+        result = answer_from_evidence("What are the library hours?", [hit], self.model)
+        self.assertEqual(result["answer"], f"{hit.text} [doc#1]")
+        self.assertEqual(result["citations"], [{"source": hit.source, "quote": hit.text}])
 
     def test_multiple_statements_can_reference_one_source(self):
         hit = Hit("doc#7", "The cabin closes at eight. Doors open at noon.", 1.0)

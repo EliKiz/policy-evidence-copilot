@@ -53,10 +53,10 @@ class LocalModel:
 
 
 def withheld(reason):
-    status = "unverified" if reason == "invalid_model_output" else "abstained"
+    status = {"invalid_model_output": "unverified", "support_check_rejected": "rejected"}.get(reason, "abstained")
     return {
         "status": status, "reason": reason, "citations": [],
-        "answer": NO_ANSWER if status == "abstained" else UNVERIFIED,
+        "answer": UNVERIFIED if status == "unverified" else NO_ANSWER,
     }
 
 
@@ -87,7 +87,15 @@ def answer_from_evidence(question, hits, model):
         statements.append({"statement": sentence, "passage": hit.text})
         rendered.append(f"{sentence} [{hit.source}]")
         sources[hit.source] = {"source": hit.source, "quote": hit.text}
-    verdict = model.complete(CHECK, {"question": question, "statements": statements}, 6).strip().upper()
+    def check(selection):
+        return model.complete(CHECK, {"question": question, "statements": selection}, 6).strip().upper()
+
+    verdict = check(statements)
+    # A selected sentence can omit a condition from the same short passage.
+    if verdict == "NO" and any(item["statement"] != item["passage"] for item in statements):
+        complete = [{"statement": item["quote"], "passage": item["quote"]} for item in sources.values()]
+        verdict = check(complete)
+        rendered = [f"{item['quote']} [{item['source']}]" for item in sources.values()]
     if verdict == "NO":
         return withheld("support_check_rejected")
     if verdict != "YES":

@@ -20,10 +20,11 @@ models. All inference runs on CPU. Supply your own chunked JSON using
 
 Dense search selects 20 candidates. The cross-encoder reranks them and Qwen
 reads the first five. It constructs an extractive answer by selecting sentence IDs.
-The application copies the selected sentences verbatim and appends stable passage IDs. Each source in
-the JSON includes the exact text of each cited passage. A second Qwen pass
-returns one verdict on the complete answer with each statement paired with its cited passage. This check can still make
-semantic errors. Insufficient evidence produces an explicit abstention.
+The application copies those sentences and appends stable passage IDs.
+The JSON includes the full source text so a reader can check the context.
+Qwen checks the complete selection for sufficiency. If a selected sentence
+omits context, it can check the full text of the same cited passages once. It can
+still misjudge relevance or omit details. If the selector finds no answer or the verifier rejects a selection, the user sees an explicit insufficient-evidence message. The report distinguishes these outcomes as `abstained` and `rejected`.
 Malformed citations or an unreadable verdict produce an unverified response.
 
 Run `python evaluate_answers.py --output answer-report.json` to inspect all
