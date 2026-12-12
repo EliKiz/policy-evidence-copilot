@@ -206,13 +206,13 @@ severity, failed reviews and changed files that could not be reviewed as text
 approval. A refresh can verify an existing approval only. Run a fresh review
 after addressing findings. A new commit needs its own approval.
 
-**Who can dismiss a finding.** A maintainer resolves the thread, then re-runs
-the workflow. A re-run of a commit that was already reviewed only refreshes
-the verdict from the threads and does not call the model. If anyone else,
-such as the pull request author, resolves a thread of either severity, the bot
-reopens it. To get a fresh review
-of the current commit, run the workflow manually from the Actions tab with
-the pull request number.
+**Who can dismiss a finding.** A maintainer resolves the thread, then runs
+the workflow manually from the Actions tab with the pull request number. That
+fresh review sees the dismissed thread and does not repeat it. A plain re-run
+of a commit that was already reviewed only refreshes the verdict from the
+threads, without calling the model, and cannot approve a commit whose review
+had findings. If anyone else, such as the pull request author, resolves a
+thread of either severity, the bot reopens it.
 
 **Outside contributors.** Their pull requests are reviewed automatically.
 To protect the subscription allowance, automatic reviews of a pull request

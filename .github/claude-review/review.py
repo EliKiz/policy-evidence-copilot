@@ -577,8 +577,9 @@ def render_summary(*, head: str, model: str, title: str, lead: str, report: dict
         if report.get("unreviewable"):
             parts.append("**Not reviewed:** " + ", ".join(plain(p) for p in report["unreviewable"])
                          + ". GitHub returned no complete text patch, so a maintainer must review these files.")
-    parts.append("<sub>Maintainers: resolve a thread to dismiss a finding, then re-run this workflow to refresh "
-                 "the verdict. Run the workflow manually with the pull request number for a fresh review.</sub>")
+    parts.append("<sub>Maintainers: to dismiss a finding, resolve its thread, then run this workflow manually with "
+                 "the pull request number for a fresh review. A plain re-run only refreshes the verdict and cannot "
+                 "approve a commit whose review had findings.</sub>")
     return "\n\n".join(p for p in parts if p) + "\n" + encode_state(state)
 
 
