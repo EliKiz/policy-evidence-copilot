@@ -37,7 +37,7 @@ criteria are met.
 
 ## Development
 
-Use short branches, implement one acceptance criterion, run tests, inspect the diff, and commit meaningful changes. CI runs tests on push and pull requests. Document AI assistance. Fix blocking Claude findings and wait for the `Claude review` status and CI on the final commit before merging. Public code, documentation, commits, and reviews use English.
+Use short branches, implement one acceptance criterion, run tests, inspect the diff, and commit meaningful changes. CI runs tests on push and pull requests. Document AI assistance. Address Claude findings and wait for `Claude approval`, `Claude review` and CI on the final commit before merging. Public code, documentation, commits, and reviews use English.
 
 ## Evaluation
 
@@ -112,7 +112,7 @@ methods returned candidates for the five unanswerable queries.
 
 A daily Codex task selects one backlog item and prepares a pull request. It
 merges only when GitHub shows the required checks green on the PR head
-commit: the Python tests and `Claude review`. When Claude reports a blocking
+commit: the Python tests, `Claude approval` and `Claude review`. When Claude reports a
 finding, Codex fixes the code and pushes. If it disagrees, it replies in the
 thread with its reasoning and leaves the decision to the maintainer. Codex
 never resolves or unresolves Claude threads, edits bot comments, re-runs or
@@ -148,19 +148,13 @@ whether it is fixed, withdrawn or still open. The bot resolves fixed and
 withdrawn threads with a short reply and does not repeat open ones. It opens
 threads only for new findings.
 
-**Verdict.** Every finding is `blocking` or `important`. The workflow sets
-the commit status `Claude review` on the PR head commit:
-
-- `pending` while the review runs;
-- `success` when no blocking finding is open;
-- `failure` when a blocking finding is open, or a changed file had no text
-  patch to review (binary or very large files);
-- `error` when the review could not run: missing secret, model failure, a
-  diff over 96,000 bytes or the daily limit for outside contributors.
-
-Findings that cannot be attached to a changed file are never blocking,
-because nobody could dismiss them. A finding withdrawn by Claude is listed in
-the summary so the maintainer can check it.
+**Approval.** A clean review submits an APPROVE review as `github-actions[bot]`
+for the exact head commit. The publisher verifies the returned review ID,
+author, commit, verdict marker and latest decision before setting both
+`Claude review` and `Claude approval` to success. Open findings of either
+severity, unreviewed files and failed reviews prevent approval. A refresh
+can verify an existing approval only. Run a fresh review after addressing
+findings. A new commit needs its own approval.
 
 **Who can dismiss a finding.** A maintainer resolves the thread, then re-runs
 the workflow. A re-run of a commit that was already reviewed only refreshes
@@ -196,15 +190,12 @@ push to this repository or merge: only people with write access can.
    request code.
 5. In [Rules](https://github.com/EliKiz/policy-evidence-copilot/settings/rules),
    add a branch ruleset for `master`: require a pull request before merging,
-   block force pushes, and require the status checks `Claude review`,
+   block force pushes, and require the status checks `Claude approval` (GitHub Actions), `Claude review`,
    `test (3.11)`, `test (3.12)` and `test (3.13)`. Leave the bypass list empty
    so the gate also applies to the maintainer account that Codex uses.
 
-The review workflow takes effect for new pull request events once it is on
-`master`. OAuth calls use the subscription's usage limits. The workflow uses
-the official Claude Code CLI and the standard GitHub Actions bot, so it does
-not require a separate GitHub app or the setting that lets Actions approve
-pull requests.
+6. In Settings → Actions → General, enable **Allow GitHub Actions to create
+   and approve pull requests**. Keep default workflow permissions read-only.
 
 Run the reviewer's tests with the rest of the suite:
 `python3 -m unittest discover -s tests -v`.

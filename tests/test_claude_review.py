@@ -234,7 +234,7 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual(review.decide(threads, {}), ("failure", "1 blocking finding open"))
         self.assertEqual(review.decide(threads[1:], {"unreviewable": ["a.png"]}),
                          ("failure", "1 changed file not reviewed"))
-        self.assertEqual(review.decide(threads[1:], {}), ("success", "No blocking findings; 1 other open"))
+        self.assertEqual(review.decide(threads[1:], {})[0], "failure")
         unposted = {"unposted": [{"severity": "blocking"}]}
         self.assertEqual(review.decide([], unposted)[0], "failure")
 
@@ -287,6 +287,8 @@ class FakeGitHub:
         return self.contents[name].encode()
 
     def paginate(self, path):
+        if path.endswith("/reviews"):
+            return self.reviews
         if path.endswith("/files"):
             return self.files
         if path.endswith("/comments"):
@@ -301,6 +303,11 @@ class FakeGitHub:
         elif path.endswith("/reviews"):
             if self.reject_review:
                 raise review.GitHubError(422, "bad line")
+            if body["event"] == "APPROVE":
+                item = {**body, "id": len(self.reviews) + 1, "state": "APPROVED",
+                        "user": {"login": "github-actions[bot]"}}
+                self.reviews.append(item)
+                return item
             self.reviews.append(body)
             for comment in body["comments"]:
                 self._add_thread(comment["body"], comment["path"], comment["line"])
@@ -394,8 +401,66 @@ class FlowTests(unittest.TestCase):
         gh.threads["N2"].update(isResolved=True, resolvedBy={"login": "owner"})
         self.assertEqual(review.prepare(ctx, self.out, NOW), "verdict")
         self.assertEqual(review.publish(ctx, mode="verdict", head=HEAD, plan=None, raw=None, review_ok=False),
+                         "failure")
+        self.assertEqual(len(gh.reviews), 1)
+
+    def test_only_verified_bot_approval_on_reviewed_head_passes(self):
+        gh = FakeGitHub(files=self.files())
+        ctx = make_context(gh)
+        review.prepare(ctx, self.out, NOW)
+        plan = json.loads((self.out / "plan.json").read_text())
+        raw = {"summary": "Clean.", "findings": [], "prior": []}
+        self.assertEqual(review.publish(ctx, mode="review", head=HEAD, plan=plan, raw=raw, review_ok=True),
                          "success")
-        self.assertEqual(gh.statuses[-1]["description"], "No blocking findings; 1 other open")
+        approval, = gh.reviews
+        self.assertEqual(approval["commit_id"], HEAD)
+        self.assertIn("claude-code-verdict", approval["body"])
+        self.assertEqual(gh.statuses[-2]["context"], "Claude approval")
+        self.assertEqual(gh.statuses[-2]["state"], "success")
+        for change in ({"commit_id": "old"}, {"user": {"login": "owner"}}, {"body": ""},
+                       {"state": "DISMISSED"}):
+            gh.reviews = [{**approval, **change}]
+            self.assertFalse(review.confirmed_approval(ctx, HEAD, approval["id"]))
+        gh.reviews = [approval, {**approval, "id": 2, "state": "CHANGES_REQUESTED"}]
+        self.assertEqual(review.publish(ctx, mode="verdict", head=HEAD, plan=None, raw=None, review_ok=False),
+                         "failure")
+        self.assertEqual(len(gh.reviews), 2)
+
+    def test_mismatched_review_input_cannot_approve(self):
+        gh = FakeGitHub(files=self.files())
+        ctx = make_context(gh)
+        raw = {"summary": "Clean.", "findings": [], "prior": []}
+        result = review.publish(ctx, mode="review", head=HEAD, plan={"head_sha": "b" * 40},
+                                raw=raw, review_ok=True)
+        self.assertEqual(result, "error")
+        self.assertFalse(gh.reviews)
+        self.assertNotIn("success", [status["state"] for status in gh.statuses])
+
+    def test_head_change_or_closure_before_approval_stops_publication(self):
+        gh = FakeGitHub(files=self.files())
+        ctx = make_context(gh)
+        review.prepare(ctx, self.out, NOW)
+        plan = json.loads((self.out / "plan.json").read_text())
+        raw = {"summary": "Clean.", "findings": [], "prior": []}
+        for change in ({"head": {"sha": "b" * 40}}, {"state": "closed"}):
+            with self.subTest(change=change), mock.patch.object(
+                gh, "get", side_effect=[gh.pr, {**gh.pr, **change}]
+            ):
+                result = review.publish(ctx, mode="review", head=HEAD, plan=plan, raw=raw, review_ok=True)
+                self.assertEqual(result, "stale")
+                self.assertFalse(gh.reviews)
+                self.assertNotIn("success", [status["state"] for status in gh.statuses])
+
+    def test_incomplete_review_and_missing_approval_fail_closed(self):
+        gh = FakeGitHub(files=self.files())
+        ctx = make_context(gh)
+        review.prepare(ctx, self.out, NOW)
+        plan = json.loads((self.out / "plan.json").read_text())
+        self.assertEqual(review.publish(ctx, mode="review", head=HEAD, plan=plan,
+                                       raw={"summary": "Clean."}, review_ok=True), "error")
+        self.assertEqual(review.publish(ctx, mode="verdict", head=HEAD, plan=None, raw=None, review_ok=False),
+                         "failure")
+        self.assertFalse(gh.reviews)
 
     def test_publish_does_not_repost_findings_on_rerun(self):
         gh = FakeGitHub(files=self.files(), contents={"app.py": "a\nb\nc"})

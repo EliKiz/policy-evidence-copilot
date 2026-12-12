@@ -38,10 +38,12 @@ import urllib.parse
 import urllib.request
 
 STATUS_CONTEXT = "Claude review"
+APPROVAL_CONTEXT = "Claude approval"
+APPROVAL_MARKER = "<!-- claude-code-verdict -->"
 SUMMARY_MARKER = "<!-- claude-diff-review -->"
 INLINE_REVIEW_MARKER = "<!-- claude-inline-review -->"
 # Reviews posted by earlier versions of this workflow, before findings carried a severity.
-LEGACY_REVIEW_MARKERS = (INLINE_REVIEW_MARKER, "<!-- claude-code-verdict -->")
+LEGACY_REVIEW_MARKERS = (INLINE_REVIEW_MARKER, APPROVAL_MARKER)
 STATE_RE = re.compile(r"<!-- claude-review-state:([A-Za-z0-9+/=]*) -->")
 FINDING_RE = re.compile(r"\A<!-- claude-finding severity=(blocking|important) -->\s*")
 LABEL_RE = re.compile(r"\A\*\*(?:Blocking|Important):\*\*\s*")
@@ -386,6 +388,8 @@ def parse_review(raw, *, open_ids: set[str], diff_paths: set[str], anchors: dict
     summary = raw.get("summary")
     if not isinstance(summary, str) or not summary.strip():
         raise ValueError("Claude returned an empty summary.")
+    if not isinstance(raw.get("findings"), list) or not isinstance(raw.get("prior"), list):
+        raise ValueError("Claude returned an incomplete review.")
     statuses: dict[str, tuple[str, str]] = {}
     for item in raw.get("prior") if isinstance(raw.get("prior"), list) else []:
         if not isinstance(item, dict):
@@ -442,7 +446,22 @@ def decide(open_threads: list[Thread], report: dict) -> tuple[str, str]:
     if problems:
         return "failure", "; ".join(problems)
     other = sum(t.severity != "blocking" for t in open_threads)
-    return "success", "No blocking findings" + (f"; {other} other open" if other else "")
+    if other or report.get("general") or report.get("unposted") or report.get("has_findings"):
+        return "failure", "Claude reported findings. A clean review is required"
+    return "success", "No open findings"
+
+
+def confirmed_approval(ctx, head, review_id):
+    if not review_id:
+        return False
+    reviews = ctx.gh.paginate(f"{ctx.pr_path}/reviews")
+    for item in reversed(reviews):
+        if item["user"]["login"] != SUMMARY_AUTHOR or item["commit_id"] != head:
+            continue
+        if item["state"] in ("APPROVED", "CHANGES_REQUESTED", "DISMISSED"):
+            return (item["state"] == "APPROVED" and item["id"] == review_id
+                    and (item.get("body") or "").startswith(APPROVAL_MARKER))
+    return False
 
 
 def finding_line(severity: str, where: str, text: str, url: str = "") -> str:
@@ -615,7 +634,8 @@ class Context:
         body = {"state": state, "context": STATUS_CONTEXT, "description": clip(description, 140)}
         if target_url.startswith("https://"):
             body["target_url"] = target_url
-        self.gh.post(f"repos/{self.repo}/statuses/{sha}", body)
+        for context in (APPROVAL_CONTEXT, STATUS_CONTEXT):
+            self.gh.post(f"repos/{self.repo}/statuses/{sha}", {**body, "context": context})
 
     def reply(self, thread: Thread, text: str) -> None:
         self.gh.post(f"{self.pr_path}/comments/{thread.comment_id}/replies", {"body": text})
@@ -896,6 +916,7 @@ def apply_review(ctx: Context, plan: dict, raw, threads: list[Thread], head: str
                              [f for f in fresh if f.placement == "file"])
     return {
         "summary": summary,
+        "has_findings": bool(raw["findings"]),
         "round": changes,
         "general": [f.as_dict() for f in findings if f.placement == "general"],
         "unposted": [f.as_dict() for f in rejected],
@@ -923,6 +944,8 @@ def publish(ctx: Context, *, mode: str, head: str, plan: dict | None, raw, revie
     threads = ctx.fetch_threads()
     if mode == "review":
         try:
+            if not plan or plan.get("head_sha") != head:
+                raise ValueError("The review input does not match the pull request head.")
             report = apply_review(ctx, plan, raw, threads, head)
         except ValueError as error:
             body = render_summary(head=head, model=model, title="not completed", lead=(
@@ -942,6 +965,21 @@ def publish(ctx: Context, *, mode: str, head: str, plan: dict | None, raw, revie
 
     open_threads = [t for t in threads if thread_state(t, ctx.is_maintainer) in ACTIVE_STATES]
     verdict, description = decide(open_threads, report)
+    if verdict == "success":
+        current = ctx.gh.get(ctx.pr_path)
+        if current["head"]["sha"] != head or current["state"] != "open":
+            return "stale"
+        if mode == "review":
+            approval = ctx.gh.post(f"{ctx.pr_path}/reviews", {
+                "event": "APPROVE",
+                "commit_id": head,
+                "body": f"{APPROVAL_MARKER}\nClaude Code reviewed `{head}` and found no issues.",
+            })
+            report["approval_id"] = approval["id"]
+        if state.get("reviewed_sha") != head or not confirmed_approval(ctx, head, report.get("approval_id")):
+            verdict, description = "failure", "Missing current Claude approval. Run a fresh review"
+        else:
+            description = "Claude approved this commit"
     body = render_summary(head=head, model=model, title="passed" if verdict == "success" else "changes required",
                           lead=f"{description}. Commit `{head}`, model `{model}`. The review covers the diff and "
                                "the changed files; nothing was run.",
