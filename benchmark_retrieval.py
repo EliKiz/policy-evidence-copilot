@@ -1,8 +1,10 @@
-"""Measure lexical and dense retrieval against a versioned development dataset."""
+"""Measure retrieval with and without reranking against versioned relevance labels."""
 
 import argparse
 import json
 from pathlib import Path
+from statistics import fmean
+from time import perf_counter
 
 from copilot import Retriever
 from retrieval_metrics import ranking_metrics, summarize_rankings
@@ -54,36 +56,81 @@ def load_dataset(directory=DATASET):
 
 
 def evaluate(directory=DATASET, *, method="lexical", cache_path=None):
-    corpus, labels = load_dataset(directory)
-    if method == "lexical":
-        retriever = Retriever(corpus["passages"])
-    elif method == "dense":
-        from dense_retrieval import DenseRetriever, MiniLMEncoder
+    return evaluate_methods(directory, (method,), cache_path=cache_path)[method]
 
-        retriever = DenseRetriever(corpus["passages"], MiniLMEncoder(), cache_path)
-    else:
-        raise ValueError(f"Unsupported retriever: {method}")
+
+def evaluate_methods(directory, methods, *, cache_path=None, rerank=False):
+    corpus, labels = load_dataset(directory)
+    reports = {}
+    for method in methods:
+        if method == "lexical":
+            retriever = Retriever(corpus["passages"])
+        elif method == "dense":
+            from dense_retrieval import DenseRetriever, MiniLMEncoder
+
+            retriever = DenseRetriever(corpus["passages"], MiniLMEncoder(), cache_path)
+        else:
+            raise ValueError(f"Unsupported retriever: {method}")
+
+        candidates, retrieval_times = timed_rankings(
+            labels["queries"], lambda query: retriever.search(query["question"], k=20)
+        )
+        candidate_ids = [[hit.source for hit in hits] for hits in candidates]
+        report = build_report(corpus, labels, method, candidate_ids, candidate_ids)
+        if method == "dense":
+            report["embedding_model"] = retriever.metadata
+        if rerank:
+            report["mean_query_latency_ms"] = fmean(retrieval_times) * 1000
+        reports[method] = report
+
+        if method == "dense" and rerank:
+            from reranking import MiniLMReranker, rerank_hits
+
+            scorer = MiniLMReranker()
+            reranked, reranking_times = timed_rankings(
+                zip(labels["queries"], candidates, strict=True),
+                lambda pair: rerank_hits(pair[0]["question"], pair[1], scorer),
+            )
+            ranked_ids = [[hit.source for hit in hits] for hits in reranked]
+            reranked_report = build_report(corpus, labels, "dense_reranked", candidate_ids, ranked_ids)
+            reranked_report["embedding_model"] = retriever.metadata
+            reranked_report["reranking_model"] = scorer.identity
+            reranked_report["mean_query_latency_ms"] = (fmean(retrieval_times) + fmean(reranking_times)) * 1000
+            reports["dense_reranked"] = reranked_report
+    return reports
+
+
+def timed_rankings(items, rank):
+    rankings, elapsed = [], []
+    for item in items:
+        start = perf_counter()
+        rankings.append(rank(item))
+        elapsed.append(perf_counter() - start)
+    return rankings, elapsed
+
+
+def build_report(corpus, labels, method, candidate_ids, ranked_ids):
     answerable = []
     with_candidates = 0
     rows = []
-    for query in labels["queries"]:
+    for query, candidates, ranked in zip(labels["queries"], candidate_ids, ranked_ids, strict=True):
         relevant = query["relevant_ids"]
-        candidates = [hit.source for hit in retriever.search(query["question"], k=20)]
         row = {
             "id": query["id"],
             "question": query["question"],
             "relevant_ids": relevant,
-            "top_five": candidates[:5],
+            "candidate_ids_at_20": candidates,
+            "top_five": ranked[:5],
         }
         if relevant:
-            answerable.append((candidates, relevant, candidates))
-            row.update(ranking_metrics(candidates, relevant))
+            answerable.append((ranked, relevant, candidates))
+            row.update(ranking_metrics(ranked, relevant))
         else:
             row["has_candidates"] = bool(candidates)
             with_candidates += row["has_candidates"]
         rows.append(row)
 
-    report = {
+    return {
         "dataset_version": corpus["version"],
         "split": labels["split"],
         "retriever": method,
@@ -94,22 +141,21 @@ def evaluate(directory=DATASET, *, method="lexical", cache_path=None):
         "ranking": summarize_rankings(answerable),
         "queries": rows,
     }
-    if method == "dense":
-        report["embedding_model"] = retriever.metadata
-    return report
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--retriever", choices=("lexical", "dense", "compare"), default="lexical")
+    parser.add_argument("--rerank", action="store_true", help="include dense reranking in the comparison")
     parser.add_argument("--index", type=Path, default=Path(".rag-cache/riverglass-dense.json"))
     args = parser.parse_args()
+    if args.rerank and args.retriever != "compare":
+        parser.error("--rerank requires --retriever compare")
     try:
         if args.retriever == "compare":
-            report = {
-                "lexical": evaluate(),
-                "dense": evaluate(method="dense", cache_path=args.index),
-            }
+            report = evaluate_methods(
+                DATASET, ("lexical", "dense"), cache_path=args.index, rerank=args.rerank
+            )
         else:
             report = evaluate(method=args.retriever, cache_path=args.index)
     except RuntimeError as error:

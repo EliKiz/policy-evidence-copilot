@@ -47,9 +47,10 @@ Paid API calls require an agreed budget; never fabricate a successful model run.
 - [x] Expanded synthetic corpus and versioned development relevance labels.
 - [ ] Separate held-out relevance labels and comparison report.
 - [x] Pretrained embeddings, content-keyed index, and development comparison.
-- [ ] Cross-encoder re-ranking with before/after evaluation report.
+- [x] Cross-encoder re-ranking with before/after evaluation report.
 - [ ] LLM answering, citation checks, and unanswerable-query evaluation.
 - [ ] Clean-checkout end-to-end demo and documented measured limitations.
 
-Current state: lexical and dense retrieval on the synthetic development
-fixture. A separate re-ranker and an answer model remain planned.
+Current state: lexical retrieval, dense retrieval, and cross-encoder
+re-ranking on the synthetic development fixture. The answer model remains
+planned.
