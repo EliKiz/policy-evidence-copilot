@@ -33,6 +33,29 @@ IDs. The evaluation counts answers on unanswerable questions and reports
 correct refusals separately from malformed output. It distinguishes direct model refusals from drafts rejected during verification. A match to a labeled source
 does not establish that every generated claim is correct.
 
+### Ask about local files
+
+After installing the dependencies above, try this synthetic example from
+the repository root.
+
+```sh
+mkdir -p .rag-cache
+printf '%s\n' 'The library opens at noon on Sundays.' > .rag-cache/library.txt
+python ingest.py .rag-cache/library.txt
+python model_answers.py --corpus .rag-cache/local-corpus.json "When does the library open on Sundays?"
+```
+
+Pass one or more UTF-8 `.txt` or `.md` files with distinct filenames.
+Markdown is read as plain text. Each run replaces the local corpus with
+the supplied files. Keep local inputs outside the checkout or in the
+ignored `.rag-cache/` directory. Changed passages invalidate the embedding
+cache the next time you ask a question.
+
+Chunks contain at most 600 characters. A citation such as
+`library.txt#L1-C0` identifies the URL-escaped filename, one-based starting
+line and zero-based character offset from the start of the file after BOM
+removal and newline normalization. Long lines can span multiple chunks.
+
 ### Riverglass answer results
 
 On the 21-question development set, the pipeline returned 12 answers to the
