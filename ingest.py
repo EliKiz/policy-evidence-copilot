@@ -1,7 +1,8 @@
-"""Build a local passage corpus from UTF-8 text and Markdown files."""
+"""Build a local passage corpus from PDF, UTF-8 text and Markdown files."""
 
 import argparse
 import json
+import sys
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from urllib.parse import quote
@@ -34,21 +35,62 @@ def chunks(text):
         start = end
 
 
+def pdf_pages(path):
+    """Keep original page numbers even when some pages have no text layer."""
+    try:
+        from pypdf import PdfReader
+    except ImportError as error:
+        raise ValueError("PDF input requires python -m pip install -r requirements-pdf.txt") from error
+
+    skipped = []
+    found_text = False
+    with path.open("rb") as stream:
+        try:
+            reader = PdfReader(stream)
+            if reader.is_encrypted:
+                raise ValueError("encrypted PDFs are unsupported")
+            for number, page in enumerate(reader.pages, 1):
+                text = page.extract_text()
+                if not text.strip():
+                    skipped.append(number)
+                    continue
+                if "\x00" in text:
+                    raise ValueError(f"invalid extracted text on page {number}")
+                found_text = True
+                yield f"P{number}-", text
+        except Exception as error:
+            # Malformed PDF streams can raise native exceptions as well as parser errors.
+            raise ValueError(f"Cannot read PDF {path.name}: {error}") from error
+    if not found_text:
+        raise ValueError(f"No extractable text in {path.name}. Run OCR on scanned pages first.")
+    if skipped:
+        pages = ", ".join(map(str, skipped))
+        print(f"{path.name}: skipped pages without extractable text: {pages}", file=sys.stderr)
+
+
+def sections(path):
+    if path.suffix.lower() == ".pdf":
+        yield from pdf_pages(path)
+        return
+    text = path.read_text(encoding="utf-8-sig")
+    if not text.strip() or "\x00" in text:
+        raise ValueError(f"Expected nonempty text in {path.name}")
+    yield "", text
+
+
 def build_corpus(paths):
     passages = []
     names = set()
     for path in sorted(paths, key=lambda item: item.name):
-        if path.suffix.lower() not in {".txt", ".md"} or not path.is_file():
-            raise ValueError(f"Expected a .txt or .md file: {path}")
+        if path.suffix.lower() not in {".txt", ".md", ".pdf"} or not path.is_file():
+            raise ValueError(f"Expected a .txt, .md or .pdf file: {path}")
         if path.name in names:
             raise ValueError(f"Duplicate filename: {path.name}. Give each input a unique name.")
         names.add(path.name)
-        text = path.read_text(encoding="utf-8-sig")
-        if not text.strip() or "\x00" in text:
-            raise ValueError(f"Expected nonempty text in {path.name}")
-        for line, offset, excerpt in chunks(text):
-            source = f"{quote(path.name)}#L{line}-C{offset}"
-            passages.append({"id": source, "text": excerpt})
+        for location, text in sections(path):
+            for line, offset, excerpt in chunks(text):
+                source = f"{quote(path.name)}#{location}L{line}-C{offset}"
+                passages.append({"id": source, "text": excerpt})
     return {"version": "local-text-v1", "passages": passages}
 
 

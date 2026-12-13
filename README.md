@@ -45,7 +45,7 @@ python ingest.py .rag-cache/library.txt
 python model_answers.py --corpus .rag-cache/local-corpus.json "When does the library open on Sundays?"
 ```
 
-Pass one or more UTF-8 `.txt` or `.md` files with distinct filenames.
+You can combine UTF-8 text, Markdown and PDF files with distinct filenames.
 Markdown is read as plain text. Each run replaces the local corpus with
 the supplied files. Keep local inputs outside the checkout or in the
 ignored `.rag-cache/` directory. Changed passages invalidate the embedding
@@ -55,6 +55,24 @@ Chunks contain at most 600 characters. A citation such as
 `library.txt#L1-C0` identifies the URL-escaped filename, one-based starting
 line and zero-based character offset from the start of the file after BOM
 removal and newline normalization. Long lines can span multiple chunks.
+
+### PDF page citations
+
+Install the optional PDF reader and supply a PDF with selectable text.
+
+```sh
+python -m pip install -r requirements-pdf.txt
+python ingest.py .rag-cache/guide.pdf
+python model_answers.py --corpus .rag-cache/local-corpus.json "What are the opening hours?"
+```
+
+Each PDF chunk stays on a single page. A source such as
+`guide.pdf#P2-L1-C0` points to the second physical page, with line
+and character offsets relative to its extracted text. Layout and reading
+order depend on the PDF text layer. The command lists pages without text
+on stderr and preserves the original page numbering. Run OCR separately
+for scans. Encrypted PDFs and files without any extractable text stop
+ingestion before the previous corpus is replaced.
 
 ### Riverglass answer results
 
