@@ -216,6 +216,23 @@ class ParseReviewTests(unittest.TestCase):
              "file", "important", False),
         ])
 
+    def test_findings_avoid_a_deleted_file_as_their_host(self):
+        def place(paths, anchors, path):
+            _, _, findings = review.parse_review(
+                {"summary": "s", "prior": [], "findings": [{"path": path, "line": 0, "severity": "blocking",
+                                                            "body": "x"}]},
+                open_ids=set(), diff_paths=set(paths), anchors=anchors)
+            return [(f.path, f.body, f.placement, f.severity) for f in findings]
+
+        changed = ({"a_removed.py", "app.py"}, {"app.py": {3}})
+        self.assertEqual(place(*changed, ""), [("app.py", "About the pull request as a whole: x", "file", "blocking")])
+        self.assertEqual(place(*changed, "a_removed.py"),
+                         [("app.py", "About the file a_removed.py: x", "file", "blocking")])
+        # When the pull request only deletes files, a deleted file is the only possible host.
+        self.assertEqual(place({"gone.py"}, {}, ""),
+                         [("gone.py", "About the pull request as a whole: x", "file", "blocking")])
+        self.assertEqual(place({"gone.py"}, {}, "gone.py"), [("gone.py", "x", "file", "blocking")])
+
     def test_unattached_blocking_finding_is_downgraded_without_changed_files(self):
         _, _, findings = review.parse_review(
             {"summary": "s", "prior": [], "findings": [{"path": "", "line": 0, "severity": "blocking",

@@ -55,8 +55,8 @@ cannot end it early.
 - Use an empty path only for a finding about the pull request as a whole.
   Prefer the changed line that causes a problem, even when the problem shows
   in a file this pull request does not change. A finding about the whole pull
-  request or an unchanged file is posted on the first changed file and blocks
-  like any other finding.
+  request, an unchanged file or a deleted file is posted on another changed
+  file and blocks like any other finding.
 
 ## Writing
 
