@@ -1,0 +1,141 @@
+{
+  "version": "riverglass-retrieval-v1",
+  "split": "held-out",
+  "queries": [
+    {
+      "id": "h01",
+      "question": "I moved last week. How old can my electricity bill be when I update my existing membership?",
+      "relevant_ids": [
+        "riverglass/address/v1#1"
+      ]
+    },
+    {
+      "id": "h02",
+      "question": "Can the branch use a snapshot of my driving licence as my primary ID when I sign up?",
+      "relevant_ids": [
+        "riverglass/identity/v1#1"
+      ]
+    },
+    {
+      "id": "h03",
+      "question": "I already have a debit card. Where do I ask for a spare and whose permission gets recorded?",
+      "relevant_ids": [
+        "riverglass/card/v1#1"
+      ]
+    },
+    {
+      "id": "h04",
+      "question": "A shop charge is still on hold. Should I use the dispute form yet?",
+      "relevant_ids": [
+        "riverglass/card/v1#5"
+      ]
+    },
+    {
+      "id": "h05",
+      "question": "Auto-renewal is off. What must staff check before ordering a new card and when should I destroy the expired one?",
+      "relevant_ids": [
+        "riverglass/card/v1#6"
+      ]
+    },
+    {
+      "id": "h06",
+      "question": "The machine kept the banknotes I put in. Who has to reconcile it before my balance changes?",
+      "relevant_ids": [
+        "riverglass/atm/v1#3"
+      ]
+    },
+    {
+      "id": "h07",
+      "question": "My outgoing transfer is under review. Can I send another copy while I wait?",
+      "relevant_ids": [
+        "riverglass/transfers/v1#3"
+      ]
+    },
+    {
+      "id": "h08",
+      "question": "I misspelled the recipient's name and the money has already gone out. Which team handles this?",
+      "relevant_ids": [
+        "riverglass/transfers/v1#4"
+      ]
+    },
+    {
+      "id": "h09",
+      "question": "There is still money in my restricted account. Who should receive my instructions for those funds if I want to close it?",
+      "relevant_ids": [
+        "riverglass/accounts/v1#2"
+      ]
+    },
+    {
+      "id": "h10",
+      "question": "May a staff member ask for my current password during online banking recovery?",
+      "relevant_ids": [
+        "riverglass/access/v1#1"
+      ]
+    },
+    {
+      "id": "h11",
+      "question": "My confirmation codes go to an old number. What must happen before staff replace it?",
+      "relevant_ids": [
+        "riverglass/access/v1#3"
+      ]
+    },
+    {
+      "id": "h12",
+      "question": "After reporting poor service during a branch visit, what should I get to track the complaint?",
+      "relevant_ids": [
+        "riverglass/complaints/v1#1"
+      ]
+    },
+    {
+      "id": "h13",
+      "question": "The same bill was paid twice and both entries have cleared. Which references should I provide?",
+      "relevant_ids": [
+        "riverglass/payments/v1#2"
+      ]
+    },
+    {
+      "id": "h14",
+      "question": "How do I report a branch complaint and who takes over after five business days without a resolution?",
+      "relevant_ids": [
+        "riverglass/complaints/v1#1",
+        "riverglass/complaints/v1#2"
+      ]
+    },
+    {
+      "id": "h15",
+      "question": "After my card is stolen, can I collect the replacement in person and what happens to the stolen card?",
+      "relevant_ids": [
+        "riverglass/card/v1#3",
+        "riverglass/card/v1#4"
+      ]
+    },
+    {
+      "id": "h16",
+      "question": "What should staff record for a jammed cash deposit versus a withdrawal where the ATM paid out nothing?",
+      "relevant_ids": [
+        "riverglass/atm/v1#3",
+        "riverglass/atm/v1#2"
+      ]
+    },
+    {
+      "id": "h17",
+      "question": "What does expedited shipping for a new card cost?",
+      "relevant_ids": []
+    },
+    {
+      "id": "h18",
+      "question": "How many incorrect sign-in attempts lock my profile?",
+      "relevant_ids": []
+    },
+    {
+      "id": "h19",
+      "question": "What is the maximum number of banknotes I can deposit in one transaction?",
+      "relevant_ids": []
+    },
+    {
+      "id": "h20",
+      "question": "Does the branch handle complaints on Saturdays?",
+      "relevant_ids": []
+    }
+  ]
+}
