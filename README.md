@@ -151,6 +151,25 @@ and include three multi-source cases and four questions without evidence.
 This measures retrieval on unseen questions over a familiar corpus.
 The answer model evaluation uses the original development set.
 
+The [December 14 CPU run](https://github.com/EliKiz/policy-evidence-copilot/actions/runs/49213051874)
+scored the 16 answerable held-out questions and timed all 20. Each method
+found all labeled passages in the first five. The first relevant result
+moved down one place on one question after reranking.
+
+| Held-out retriever | Hit@5 | Recall@5 | MRR@5 | Candidate recall@20 | Mean latency |
+|---|---:|---:|---:|---:|---:|
+| Lexical | 100% | 100% | 0.871875 | 100% | 0.07 ms |
+| MiniLM cosine | 100% | 100% | 0.96875 | 100% | 7.45 ms |
+| MiniLM cosine + cross-encoder | 100% | 100% | 0.93750 | 100% | 105.26 ms |
+
+On `h11`, a question about codes going to an old phone number, the
+cross-encoder promoted an expired-card renewal policy above the phone
+update policy. MRR@5 decreased by 0.03125 on this split. In the same run,
+development MRR@5 increased from 0.90625 to 0.96875. These small synthetic
+splits have limited room for gains at rank five. Use the separate
+`retrieval-comparison-held-out` and `retrieval-comparison-development`
+artifacts to inspect individual rankings.
+
 ### Compare lexical, dense, and reranked retrieval
 
 Use Python 3.11 in a virtual environment for the model dependencies:
