@@ -71,6 +71,40 @@ class RetrievalBenchmarkTests(unittest.TestCase):
             self.assertEqual(after["top_five"], list(reversed(candidates))[:5])
             self.assertEqual(call.args[0], [(before["question"], texts[source]) for source in candidates])
 
+    def test_held_out_queries_are_separate_and_use_the_same_corpus(self):
+        corpus, dev = load_dataset(split="development")
+        other_corpus, held = load_dataset(split="held-out")
+        self.assertEqual(corpus, other_corpus)
+        for field in ("id", "question"):
+            seen = {" ".join(q[field].casefold().split()) for q in dev["queries"]}
+            fresh = [" ".join(q[field].casefold().split()) for q in held["queries"]]
+            self.assertTrue(seen.isdisjoint(fresh))
+            self.assertEqual(len(set(fresh)), len(fresh))
+
+    def test_held_out_compare_cli_uses_identical_questions_and_dense_shortlists(self):
+        output = io.StringIO()
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch("dense_retrieval.MiniLMEncoder", return_value=StubEncoder()),
+            patch("reranking.MiniLMReranker") as reranker,
+            patch("sys.argv", ["benchmark_retrieval.py", "--retriever", "compare", "--rerank",
+                               "--split", "held-out", "--index", str(Path(tmp) / "index.json")]),
+            redirect_stdout(output),
+        ):
+            reranker.return_value.identity = {"id": "stub"}
+            reranker.return_value.score.side_effect = lambda pairs: list(range(len(pairs)))
+            main()
+        reports = json.loads(output.getvalue())
+        _, labels = load_dataset(split="held-out")
+        self.assertEqual(set(reports), {"lexical", "dense", "dense_reranked"})
+        for report in reports.values():
+            self.assertEqual(report["split"], "held-out")
+            self.assertEqual(report["answerable_count"], 16)
+            self.assertEqual(report["unanswerable_count"], 4)
+            self.assertEqual([q["id"] for q in report["queries"]], [q["id"] for q in labels["queries"]])
+        for before, after in zip(reports["dense"]["queries"], reports["dense_reranked"]["queries"], strict=True):
+            self.assertEqual(before["candidate_ids_at_20"], after["candidate_ids_at_20"])
+
     def test_rejects_an_unknown_retrieval_method(self):
         with self.assertRaisesRegex(ValueError, "Unsupported retriever"):
             evaluate(method="invalid")

@@ -125,7 +125,7 @@ Use short branches, implement one acceptance criterion, run tests, inspect the d
 
 ## Evaluation
 
-Run `python3 evaluate.py`. The five development cases report Hit@5, Recall@5, MRR@5, and candidate recall at 20, plus the original top-three regression and false evidence checks. The corpus has three chunks, so top-five scores are only a smoke check. A larger benchmark with separate held-out questions is planned.
+Run `python3 evaluate.py`. The five development cases report Hit@5, Recall@5, MRR@5, and candidate recall at 20, plus the original top-three regression and false evidence checks. The corpus has three chunks, so top-five scores are only a smoke check.
 
 Run `python3 benchmark_retrieval.py` for the expanded development fixture.
 The [Riverglass dataset](data/retrieval_v1/) contains 30 fictional policy
@@ -139,8 +139,17 @@ In the December 10, 2026 lexical run on `riverglass-retrieval-v1`, the 16
 answerable queries yielded 93.75% Hit@5, 90.63% Recall@5, and 100% candidate recall at 20.
 In that run, the closed-account policy for the “shut down” paraphrase
 (`q12`) was in the candidate pool but outside the first five.
-The labels were written alongside the corpus. A held-out benchmark remains a
-separate milestone.
+The development labels were written alongside the corpus.
+
+### Held-out retrieval questions
+
+Run `python benchmark_retrieval.py --retriever compare --rerank --split held-out`
+after installing the model dependencies below. The default split is development.
+The [20 additional synthetic questions](data/retrieval_v1/held_out.json) were
+written after the ranking pipeline was fixed. They use the same 30 passages
+and include three multi-source cases and four questions without evidence.
+This measures retrieval on unseen questions over a familiar corpus.
+The answer model evaluation uses the original development set.
 
 ### Compare lexical, dense, and reranked retrieval
 
@@ -160,7 +169,7 @@ similarity. It reuses document vectors in `.rag-cache/` when the model revision
 and corpus still match. The `--index` option selects a different local cache.
 No model weights or vector caches are committed.
 
-All three methods use the same development queries and labels. For each query,
+All three methods use the same queries and labels within each split. For each query,
 the pinned [MS MARCO MiniLM cross-encoder](https://huggingface.co/cross-encoder/ms-marco-MiniLM-L6-v2/tree/233902d25c440f23af6f7d6e94d2946bac0bee0a)
 jointly scores the question and each of the original 20 dense candidates. It
 uses those scores to reorder the candidates, with ties preserving the dense

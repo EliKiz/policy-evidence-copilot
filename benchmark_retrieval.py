@@ -19,13 +19,17 @@ def has_nonempty_strings(entry, fields):
     )
 
 
-def load_dataset(directory=DATASET):
+def load_dataset(directory=DATASET, *, split=None):
     corpus = json.loads((directory / "corpus.json").read_text(encoding="utf-8"))
-    labels = json.loads((directory / "queries.json").read_text(encoding="utf-8"))
+    filename = "held_out.json" if split == "held-out" else "queries.json"
+    labels = json.loads((directory / filename).read_text(encoding="utf-8"))
     if corpus["version"] != labels["version"]:
         raise ValueError("Corpus and relevance labels must have the same version")
     if labels.get("split") not in ("development", "held-out"):
         raise ValueError("Specify a development or held-out query split")
+
+    if split is not None and labels["split"] != split:
+        raise ValueError(f"Expected {split} labels in {filename}")
 
     passages = corpus["passages"]
     if any(not has_nonempty_strings(passage, ("id", "text")) for passage in passages):
@@ -55,12 +59,12 @@ def load_dataset(directory=DATASET):
     return corpus, labels
 
 
-def evaluate(directory=DATASET, *, method="lexical", cache_path=None):
-    return evaluate_methods(directory, (method,), cache_path=cache_path)[method]
+def evaluate(directory=DATASET, *, method="lexical", cache_path=None, split=None):
+    return evaluate_methods(directory, (method,), cache_path=cache_path, split=split)[method]
 
 
-def evaluate_methods(directory, methods, *, cache_path=None, rerank=False):
-    corpus, labels = load_dataset(directory)
+def evaluate_methods(directory, methods, *, cache_path=None, rerank=False, split=None):
+    corpus, labels = load_dataset(directory, split=split)
     reports = {}
     for method in methods:
         if method == "lexical":
@@ -146,6 +150,7 @@ def build_report(corpus, labels, method, candidate_ids, ranked_ids):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--retriever", choices=("lexical", "dense", "compare"), default="lexical")
+    parser.add_argument("--split", choices=("development", "held-out"), default="development")
     parser.add_argument("--rerank", action="store_true", help="include dense reranking in the comparison")
     parser.add_argument("--index", type=Path, default=Path(".rag-cache/riverglass-dense.json"))
     args = parser.parse_args()
@@ -154,10 +159,10 @@ def main():
     try:
         if args.retriever == "compare":
             report = evaluate_methods(
-                DATASET, ("lexical", "dense"), cache_path=args.index, rerank=args.rerank
+                DATASET, ("lexical", "dense"), cache_path=args.index, rerank=args.rerank, split=args.split
             )
         else:
-            report = evaluate(method=args.retriever, cache_path=args.index)
+            report = evaluate(method=args.retriever, cache_path=args.index, split=args.split)
     except RuntimeError as error:
         parser.exit(1, f"{error}\n")
     print(json.dumps(report, indent=2))
