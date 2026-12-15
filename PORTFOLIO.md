@@ -10,8 +10,8 @@ Original ideas aligned with the supplied AI Engineer resume. The Instagram reel 
 
 ## Current priority
 
-Finish the clean-checkout demo in [RAG_PLAN.md](RAG_PLAN.md). Other
-projects and application tools are deferred until the RAG criteria are met.
+Run the [end-to-end demo](README.md#run-the-end-to-end-demo) to reproduce
+the document-to-answer flow described in [RAG_PLAN.md](RAG_PLAN.md).
 
 ## Current delivery
 

@@ -76,7 +76,9 @@ class CitedAnswerTests(unittest.TestCase):
         qa.search.search.return_value = [Hit(str(i), f"Passage {i}", 1.0) for i in range(20)]
         qa.reranker.score.return_value = list(range(20))
         qa.model.complete.return_value = "[]"
-        qa.answer("What changed?")
+        result = qa.answer("What changed?", include_rankings=True)
+        self.assertEqual(result["dense_top_five"], ["0", "1", "2", "3", "4"])
+        self.assertEqual(result["reranked_top_five"], ["19", "18", "17", "16", "15"])
         qa.search.search.assert_called_once_with("What changed?", k=20)
         passages = qa.model.complete.call_args.args[1]["sentences"]
         self.assertEqual([p["text"] for p in passages], [f"Passage {i}" for i in range(19, 14, -1)])

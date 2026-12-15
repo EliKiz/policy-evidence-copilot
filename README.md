@@ -2,6 +2,34 @@
 
 Independent portfolio project using **synthetic data only**. No employer code, documents, customers, or proprietary policies. AI-assisted development is disclosed in the commit history.
 
+## Run the end-to-end demo
+
+From a fresh checkout on Linux with Python 3.11, run these commands at
+the repository root. The first run downloads dependencies and model weights.
+Inference runs on CPU.
+
+```sh
+python3.11 -m venv .venv
+. .venv/bin/activate
+python -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.10.0
+python -m pip install -r requirements-embeddings.txt
+python demo.py
+```
+
+The demo writes 30 synthetic Riverglass policies as text files in a temporary
+directory, ingests them, builds an isolated embedding index, and prints two
+JSON records. Each shows the five leading sources before and after reranking.
+
+- For `q04`, check the cited instructions for locking and unlocking a misplaced
+  card. The demo checks the quote against the original file.
+- For `q17`, the documents omit the international card fee. Expect an
+  insufficient-evidence message and an empty citation list.
+
+The demo exits with an error if either check fails. It uses two development
+examples. See [answer results](#riverglass-answer-results) for missed answers
+and the [held-out retrieval report](#held-out-retrieval-questions) for a case
+where reranking reduced quality.
+
 ## Ask a question with citations
 
 In a Python 3.11 virtual environment, install the model dependencies and ask a
