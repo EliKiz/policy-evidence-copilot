@@ -104,15 +104,19 @@ def answer_from_evidence(question, hits, model):
 
 
 class PolicyQA:
-    def __init__(self, passages):
-        self.search = DenseRetriever(passages, MiniLMEncoder(), Path(".rag-cache/riverglass-dense.json"))
+    def __init__(self, passages, *, cache_path=Path(".rag-cache/riverglass-dense.json")):
+        self.search = DenseRetriever(passages, MiniLMEncoder(), cache_path)
         self.reranker = MiniLMReranker()
         self.model = LocalModel()
 
-    def answer(self, question):
+    def answer(self, question, *, include_rankings=False):
         candidates = self.search.search(question, k=20)
         evidence = rerank_hits(question, candidates, self.reranker)[:5]
-        return answer_from_evidence(question, evidence, self.model)
+        result = answer_from_evidence(question, evidence, self.model)
+        if include_rankings:
+            result["dense_top_five"] = [hit.source for hit in candidates[:5]]
+            result["reranked_top_five"] = [hit.source for hit in evidence]
+        return result
 
 
 def main():

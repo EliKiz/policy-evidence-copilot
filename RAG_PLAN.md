@@ -49,7 +49,7 @@ Paid API calls require an agreed budget; never fabricate a successful model run.
 - [x] Pretrained embeddings, content-keyed index, and development comparison.
 - [x] Cross-encoder re-ranking with before/after evaluation report.
 - [x] LLM answering, citation checks, and unanswerable-query evaluation.
-- [ ] Clean-checkout end-to-end demo and documented measured limitations.
+- [x] Clean-checkout end-to-end demo and documented measured limitations.
 
 Current state: lexical retrieval, dense retrieval, and cross-encoder
 re-ranking feed a local answer model. The development evaluation covers cited
