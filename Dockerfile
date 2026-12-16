@@ -20,7 +20,8 @@ RUN python -m pip install --no-cache-dir --index-url https://download.pytorch.or
 
 COPY vector_store.py benchmark_vectors.py benchmark_retrieval.py retrieval_metrics.py ./
 COPY data/retrieval_v1/queries.json data/retrieval_v1/held_out.json ./data/retrieval_v1/
-COPY api.py copilot.py dense_retrieval.py ingest.py model_answers.py reranking.py ./
+COPY api.py copilot.py dense_retrieval.py ingest.py model_answers.py reranking.py web_library.py ./
+COPY web/index.html web/app.css web/app.js ./web/
 COPY data/retrieval_v1/corpus.json ./data/retrieval_v1/corpus.json
 
 USER rag

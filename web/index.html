@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#e6eafa">
+  <title>Policy Evidence Copilot</title>
+  <link rel="stylesheet" href="/static/app.css">
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+  <div class="wallpaper" aria-hidden="true">
+    <svg viewBox="0 0 1600 1050" preserveAspectRatio="xMidYMid slice">
+      <defs>
+        <linearGradient id="base" x2="1" y2="1"><stop stop-color="#c7e6ff"/><stop offset=".42" stop-color="#e2e5ff"/><stop offset=".75" stop-color="#eed9fa"/><stop offset="1" stop-color="#bfd6ff"/></linearGradient>
+        <linearGradient id="ribbon" x1="0" y1="0" x2=".86" y2=".8"><stop stop-color="#94bdff"/><stop offset=".28" stop-color="#d1edff"/><stop offset=".46" stop-color="#f7f4ff"/><stop offset=".62" stop-color="#b4abff"/><stop offset=".81" stop-color="#839df7"/><stop offset="1" stop-color="#d0b9ff"/></linearGradient>
+        <linearGradient id="pink" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#c8c1ff"/><stop offset=".35" stop-color="#f7d6f4"/><stop offset=".56" stop-color="#fff2fa"/><stop offset=".76" stop-color="#c9b7fc"/><stop offset="1" stop-color="#9ebdff"/></linearGradient>
+        <linearGradient id="edge"><stop stop-color="#fff" stop-opacity=".1"/><stop offset=".5" stop-color="#fff" stop-opacity=".85"/><stop offset="1" stop-color="#fff" stop-opacity=".08"/></linearGradient>
+        <filter id="blur"><feGaussianBlur stdDeviation="24"/></filter>
+      </defs>
+      <path fill="url(#base)" d="M0 0h1600v1050H0z"/>
+      <path fill="#8e9df1" opacity=".38" filter="url(#blur)" d="M-180 408C180 18 420 36 750 188S1240 285 1740 -100V290C1310 557 1050 490 715 353S175 290 -180 682Z"/>
+      <path fill="url(#ribbon)" d="M-160 384C170 13 406 9 740 157S1252 239 1740 -138V240C1335 570 1030 458 710 328S163 279 -160 643Z"/>
+      <path fill="none" stroke="url(#edge)" stroke-width="4" d="M-150 374C170 13 406 9 740 157S1252 239 1740 -138"/>
+      <path fill="#a695e9" opacity=".38" filter="url(#blur)" d="M-130 831C195 535 440 610 759 778S1340 864 1730 490V900C1350 1210 1010 1134 711 967S151 906 -130 1120Z"/>
+      <path fill="url(#pink)" d="M-130 802C195 506 440 581 759 749S1340 835 1730 461V871C1350 1181 1010 1105 711 938S151 877 -130 1091Z"/>
+      <path fill="none" stroke="url(#edge)" stroke-width="5" d="M-130 802C195 506 440 581 759 749S1340 835 1730 461"/>
+    </svg>
+  </div>
+  <svg class="icon-defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 5.5c3-1.5 5.7-1 8 1 2.3-2 5-2.5 8-1v13c-3-1.5-5.7-1-8 1-2.3-2-5-2.5-8-1zM12 6.5v13"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4m-5 5 5-5 5 5M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></symbol>
+    <symbol id="i-file" viewBox="0 0 24 24"><path d="M6 3h8l5 5v13H6zM14 3v6h5M9 13h7m-7 4h5"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><path d="M12 19V5m-6 6 6-6 6 6"/></symbol>
+    <symbol id="i-spark" viewBox="0 0 24 24"><path d="m12 2 2.3 7.7L22 12l-7.7 2.3L12 22l-2.3-7.7L2 12l7.7-2.3z"/></symbol>
+    <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5zM3 12l9 5 9-5M3 16l9 5 9-5"/></symbol>
+    <symbol id="i-quote" viewBox="0 0 24 24"><path d="M4 13c0-5 2-8 7-9v3c-3 1-4 3-4 5h4v8H4zm10 0c0-5 2-8 7-9v3c-3 1-4 3-4 5h4v8h-7z"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 5 5L20 7"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h15m-6-6 6 6-6 6"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></symbol>
+  </svg>
+  <div class="shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true"><svg viewBox="0 0 40 40"><path d="M8 11.5c5-2.5 9-1.5 12 2 3-3.5 7-4.5 12-2v16c-5-2.5-9-1.5-12 2-3-3.5-7-4.5-12-2z" fill="none" stroke="white" stroke-width="2.2" stroke-linejoin="round"/><path d="M20 14v15" stroke="white" stroke-width="2"/></svg></div>
+        <div><div class="brand-name">Policy Evidence</div><div class="brand-sub">COPILOT</div></div>
+      </div>
+      <div class="top-meta"><span class="connection" id="connection" role="status"><span class="status-dot"></span><span id="connection-text">Connecting</span></span></div>
+    </header>
+    <main class="workspace">
+      <aside class="library glass" aria-labelledby="library-title">
+        <div class="section-head"><span class="section-icon"><svg class="icon"><use href="#i-layers"/></svg></span><h2 id="library-title">Document library</h2></div>
+        <div class="library-summary"><span id="library-mode" class="mode-pill">Loading library</span><span id="doc-count">—</span></div>
+        <input id="file-input" type="file" accept=".pdf,.md,.txt,application/pdf,text/plain,text/markdown" multiple hidden>
+        <button class="dropzone" id="dropzone" type="button">
+          <span class="upload-icon"><svg class="icon"><use href="#i-upload"/></svg></span>
+          <span class="drop-title">Upload documents</span>
+          <span class="drop-sub">Drop files here or <strong>browse files</strong></span>
+          <span class="file-types">PDF · MD · TXT</span>
+        </button>
+        <p class="upload-note">Uploading replaces the current library.</p>
+        <div class="inline-alert" id="library-error" role="alert" hidden></div>
+        <div class="list-heading"><h3>In this library</h3><span id="chunk-count"></span></div>
+        <ul id="document-list" class="document-list"><li class="empty-library">Loading documents…</li></ul>
+      </aside>
+      <section class="research glass" aria-labelledby="research-title">
+        <div class="research-head">
+          <div class="section-head"><span class="section-icon blue"><svg class="icon"><use href="#i-spark"/></svg></span><h2 id="research-title">Ask the library</h2></div>
+        </div>
+        <div class="research-body" id="research-body">
+          <div id="welcome">
+            <div class="welcome-art" aria-hidden="true">
+              <svg viewBox="0 0 540 174" preserveAspectRatio="xMidYMid meet">
+                <defs>
+                  <linearGradient id="art-bg" x2="1" y2="1"><stop stop-color="#dfedff"/><stop offset=".52" stop-color="#e9e5ff"/><stop offset="1" stop-color="#f8e5f6"/></linearGradient>
+                  <linearGradient id="sheet" x2=".9" y2="1"><stop stop-color="#fff" stop-opacity=".96"/><stop offset="1" stop-color="#b8c9ff" stop-opacity=".7"/></linearGradient>
+                  <linearGradient id="orb" x2="1" y2="1"><stop stop-color="#fff"/><stop offset=".4" stop-color="#a8baff"/><stop offset=".75" stop-color="#7679ef"/><stop offset="1" stop-color="#d6bcff"/></linearGradient>
+                  <filter id="art-shadow" x="-50%" y="-50%" width="200%" height="220%"><feGaussianBlur stdDeviation="7"/></filter>
+                </defs>
+                <rect width="540" height="174" rx="20" fill="url(#art-bg)"/>
+                <path d="M-30 137C100 22 166 175 304 81S474 36 568 -8M-32 151C98 36 176 190 312 95S484 49 572 4M-35 165C95 50 181 205 321 109S490 63 575 16" fill="none" stroke="#fff" stroke-opacity=".5" stroke-width="1.5"/>
+                <ellipse cx="268" cy="145" rx="74" ry="12" fill="#6d79ce" opacity=".23" filter="url(#art-shadow)"/>
+                <g transform="translate(213 24) rotate(-12 49 60)"><rect x="5" y="7" width="91" height="116" rx="12" fill="#a5a8f3" fill-opacity=".55" stroke="#fff" stroke-opacity=".8"/></g>
+                <g transform="translate(229 22) rotate(9 47 60)"><rect width="91" height="116" rx="12" fill="url(#sheet)" stroke="#fff" stroke-width="2"/><rect x="14" y="17" width="31" height="5" rx="2.5" fill="#738df2"/><path d="M15 36h57M15 45h48M15 54h55M15 64h36" stroke="#8d9cdd" stroke-opacity=".65" stroke-width="3" stroke-linecap="round"/></g>
+                <circle cx="323" cy="117" r="20" fill="url(#orb)" stroke="#fff" stroke-width="1.5"/><path d="m315 117 5 5 10-11" fill="none" stroke="white" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+                <path d="m166 48 2 6 6 2-6 2-2 6-2-6-6-2 6-2zm218 37 1.5 4.5 4.5 1.5-4.5 1.5-1.5 4.5-1.5-4.5-4.5-1.5 4.5-1.5z" fill="#fff" stroke="#a8b5f5" stroke-width=".7"/>
+              </svg>
+            </div>
+            <div class="welcome-copy"><h3>Start with a question</h3><p>Ask about a policy in your library. Answers include supporting quotes and a view of how evidence was ranked.</p></div>
+            <div class="prompt-label">TRY A SAMPLE QUESTION</div>
+            <div class="samples" id="samples">
+              <button type="button" class="sample"><span>I misplaced my debit card at home. Can I turn off spending and switch it back on?</span><svg class="icon"><use href="#i-arrow"/></svg></button>
+              <button type="button" class="sample"><span>What monthly fee will I pay for international card purchases?</span><svg class="icon"><use href="#i-arrow"/></svg></button>
+            </div>
+          </div>
+          <div id="answer-area" aria-live="polite" hidden></div>
+        </div>
+        <form id="ask-form" class="composer">
+          <label for="question">Your question</label>
+          <div class="compose-box"><textarea id="question" rows="2" maxlength="1000" placeholder="Ask a question about your documents…" required></textarea><button id="ask-button" type="submit" aria-label="Ask question"><svg class="icon"><use href="#i-send"/></svg></button></div>
+          <div class="composer-hint"><span>Answers are grounded in the current library</span><span>⌘ / Ctrl + Enter</span></div>
+        </form>
+      </section>
+    </main>
+  </div>
+</body>
+</html>

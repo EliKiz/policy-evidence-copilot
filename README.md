@@ -10,8 +10,9 @@ With Docker and Compose v2 installed, run this from the repository root.
 docker compose up --build --wait --wait-timeout 900
 ```
 
-Open [Swagger UI](http://127.0.0.1:8000/docs) and try `POST /v1/answers`
-or use the [curl examples](#run-the-local-rest-api). There is no need to
+Open the [workspace](http://127.0.0.1:8000/) to ask a question and inspect
+the cited evidence and retrieval rankings. The [Swagger UI](http://127.0.0.1:8000/docs)
+and [curl examples](#run-the-local-rest-api) are also available. There is no need to
 install Python on the host. The initial build and model downloads require
 network access and several GB of disk space. Allow enough memory for
 Qwen in float32 (about 6 GB of weights alone), both retrieval models and
@@ -23,6 +24,30 @@ Run `docker compose down` to stop. Two named volumes survive this command.
 The `models` volume caches downloads and `corpus` stores the embedding index
 and any ingested document text. Adding `--volumes` deletes both, including
 the local corpus. The image includes only the synthetic Riverglass corpus.
+
+### Use the workspace
+
+The workspace starts with the bundled synthetic Riverglass policies. Select a
+suggested question or enter your own, then ask. The answer includes source
+quotes and the candidate rankings before and after reranking.
+
+Use the document library to upload UTF-8 text, Markdown or text-based PDF
+files. An upload replaces the workspace library for the current server
+process. Parsing uses temporary files that are removed after indexing.
+Uploaded vectors and passages are held in memory only. Restarting the API
+restores the startup corpus, which can be configured with `POLICY_CORPUS`.
+The existing
+`POST /v1/answers` endpoint continues to use the startup corpus.
+
+This is an unauthenticated, single-user local demo. Keep the published port
+on loopback and use synthetic documents. Anyone with access to the service
+can view the active library and its excerpts. Uploads are limited to 10 files
+of 5 MiB each and 2,000 passages per library. Scanned PDFs require OCR before
+upload. When running Uvicorn directly, install `requirements-pdf.txt` to
+enable PDF uploads.
+
+The Compose CI job exercises the workspace in Chromium at desktop and mobile
+sizes and uploads screenshots as the `workspace-screenshots` artifact.
 
 ### Use your own files with Compose
 

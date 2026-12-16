@@ -1,0 +1,224 @@
+"""Offline HTTP tests for the local web interface. No model downloads required."""
+
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import redirect_stderr
+from io import StringIO
+from importlib.util import find_spec
+import json
+import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from threading import Event
+import unittest
+from unittest.mock import patch
+
+HAS_API = all(find_spec(name) for name in ("fastapi", "httpx", "multipart"))
+if HAS_API:
+    from fastapi.testclient import TestClient
+    from api import app
+    from dense_retrieval import DenseRetriever
+    from model_answers import PolicyQA
+    from web_library import MAX_FILE_BYTES
+
+
+class Encoder:
+    dimensions = 2
+    identity = {"id": "test"}
+
+    def encode(self, texts):
+        return [[1.0, 0.1] if "library" in text.lower() else [0.1, 1.0] for text in texts]
+
+
+class Reranker:
+    def score(self, pairs):
+        return list(range(len(pairs)))
+
+
+class Model:
+    def complete(self, instruction, data, limit):
+        return "[]"
+
+
+def fake_qa(passages):
+    qa = PolicyQA.__new__(PolicyQA)
+    qa.search = DenseRetriever(passages, Encoder())
+    qa.reranker = Reranker()
+    qa.model = Model()
+    return qa
+
+
+@unittest.skipUnless(HAS_API, "Install requirements-api-test.txt")
+class WebTests(unittest.TestCase):
+    def setUp(self):
+        root = Path(self.enterContext(TemporaryDirectory()))
+        corpus = root / "corpus.json"
+        self.passages = [{"id": "sample#1", "text": "The library opens at noon."}]
+        corpus.write_text(json.dumps({"passages": self.passages}), encoding="utf-8")
+        self.enterContext(patch.dict(os.environ, POLICY_CORPUS=str(corpus)))
+        self.factory = self.enterContext(patch("api.PolicyQA", side_effect=fake_qa))
+        self.client = self.enterContext(TestClient(app, base_url="http://localhost", raise_server_exceptions=False))
+
+    def library(self):
+        return self.client.get("/api/library").json()
+
+    def upload(self, files):
+        return self.client.post("/api/library", files=[("files", (name, data)) for name, data in files])
+
+    def ask(self, revision, question="When does the library open?"):
+        return self.client.post("/api/ask", json={"question": question, "revision": revision})
+
+    def test_initial_and_custom_corpora_and_stale_revision(self):
+        initial = self.library()
+        self.assertFalse(initial["demo"])
+        self.assertEqual(initial["documents"], [{"name": "sample", "chunks": 1}])
+        response = self.upload([("école.md", b"The library opens at nine."),
+                                ("other.txt", b"The office closes at five.")])
+        self.assertEqual(response.status_code, 200, response.text)
+        current = response.json()
+        self.assertEqual(current, self.library())
+        self.assertNotEqual(initial["revision"], current["revision"])
+        self.assertEqual(current["documents"], [{"name": "école.md", "chunks": 1},
+                                                 {"name": "other.txt", "chunks": 1}])
+        self.assertEqual(self.ask(initial["revision"]).status_code, 409)
+        result = self.ask(current["revision"])
+        self.assertEqual(result.status_code, 200, result.text)
+        data = result.json()
+        self.assertEqual(data["status"], "abstained")
+        self.assertEqual(len(data["before"]), 2)
+        self.assertEqual(data["after"], list(reversed(data["before"])))
+        self.assertIn("école.md", str(data["before"]).replace("%C3%A9", "é"))
+        self.factory.assert_called_once()
+        # The versioned API still serves the startup corpus.
+        self.assertEqual(self.client.post("/v1/answers", json={"question": "library?"}).status_code, 200)
+
+    def test_invalid_uploads_leave_library_unchanged(self):
+        original = self.library()
+        cases = [
+            [("../escape.txt", b"secret")],
+            [("a.txt", b"")],
+            [("a.txt", b"   ")],
+            [("a.txt", b"one"), ("A.TXT", b"two")],
+            [("a.exe", b"data")],
+            [("large.txt", b"x" * (MAX_FILE_BYTES + 1))],
+            [("bad.pdf", b"not a pdf")],
+            [("bad.txt", b"\xff\xfe")],
+            [(f"{n}.txt", b"text") for n in range(11)],
+        ]
+        for files in cases:
+            with self.subTest(names=[name for name, _ in files]):
+                result = self.upload(files)
+                self.assertIn(result.status_code, (400, 413, 422), result.text)
+                self.assertIsInstance(result.json()["detail"], str)
+                self.assertNotIn("secret", result.text)
+                self.assertEqual(self.library(), original)
+
+    @unittest.skipUnless(find_spec("pypdf"), "Install requirements-pdf.txt")
+    def test_pdf_diagnostics_never_contain_uploaded_data(self):
+        output = StringIO()
+        with self.assertNoLogs("pypdf", level="WARNING"), redirect_stderr(output):
+            result = self.upload([("private-name.pdf", b"SECRET malformed PDF")])
+        self.assertEqual(result.status_code, 422)
+        for secret in ("SECRET", "private-name"):
+            self.assertNotIn(secret, result.text)
+            self.assertNotIn(secret, output.getvalue())
+
+    @unittest.skipUnless(find_spec("pypdf"), "Install requirements-pdf.txt")
+    def test_pdf_upload_preserves_page_citations(self):
+        from tests.test_pdf_ingest import write_pdf
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "guide.pdf"
+            write_pdf(path, ["The library opens at noon.", None, "The office closes at five."])
+            response = self.upload([("guide.pdf", path.read_bytes())])
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["documents"], [{"name": "guide.pdf", "chunks": 2}])
+        data = self.ask(response.json()["revision"]).json()
+        self.assertTrue(any("#P1-" in hit["source"] for hit in data["before"]))
+        self.assertTrue(any("#P3-" in hit["source"] for hit in data["before"]))
+
+    @unittest.skipUnless(find_spec("pypdf"), "Install requirements-pdf.txt")
+    def test_scanned_pdf_in_mixed_upload_preserves_library(self):
+        from tests.test_pdf_ingest import write_pdf
+        original = self.library()
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "scan.pdf"
+            write_pdf(path, [None])
+            result = self.upload([("valid.txt", b"The library opens at noon."),
+                                  ("scan.pdf", path.read_bytes())])
+        self.assertEqual(result.status_code, 422)
+        self.assertEqual(self.library(), original)
+        self.assertEqual(self.ask(original["revision"]).status_code, 200)
+
+    def test_unicode_equivalent_filenames_are_rejected(self):
+        original = self.library()
+        result = self.upload([("café.txt", b"First"), ("cafe\u0301.txt", b"Second")])
+        self.assertEqual(result.status_code, 422)
+        self.assertEqual(result.json()["detail"], "Duplicate filenames are not allowed")
+        self.assertEqual(self.library(), original)
+
+    def test_body_limit_rejects_before_parsing(self):
+        from web_library import MAX_BODY_BYTES
+        response = self.client.post("/api/library", content=b"x", headers={
+            "content-length": str(MAX_BODY_BYTES + 1), "content-type": "multipart/form-data"})
+        self.assertEqual(response.status_code, 413)
+        self.assertIsInstance(response.json()["detail"], str)
+
+    def test_index_failure_rolls_back_and_releases_slot(self):
+        original = self.library()
+        with patch("api.build_library", side_effect=RuntimeError("private document content")):
+            response = self.upload([("a.txt", b"private document content")])
+        self.assertEqual(response.status_code, 500)
+        self.assertNotIn("private", response.text)
+        self.assertEqual(self.library(), original)
+        self.assertEqual(self.ask(original["revision"]).status_code, 200)
+
+    def test_host_origin_and_browser_fetch_protection(self):
+        for headers in ({"host": "attacker.example"}, {"origin": "https://evil.example"},
+                        {"origin": "null"}, {"sec-fetch-site": "cross-site"},
+                        {"origin": "http://localhost:9999"}):
+            with self.subTest(headers=headers):
+                self.assertEqual(self.client.get("/api/library", headers=headers).status_code, 403)
+                self.assertEqual(self.client.post("/api/ask", headers=headers, json={}).status_code, 403)
+        self.assertEqual(self.client.get("/api/library", headers={
+            "origin": "http://localhost", "sec-fetch-site": "same-origin"}).status_code, 200)
+        self.assertEqual(self.client.get("/api/library", headers={"host": "[::1]:8000"}).status_code, 200)
+
+    def test_bad_questions_and_context_errors_are_safe(self):
+        revision = self.library()["revision"]
+        for body in ({}, {"question": " ", "revision": revision},
+                     {"question": "x" * 1001, "revision": revision},
+                     {"question": "x", "revision": revision, "extra": "secret"}):
+            result = self.client.post("/api/ask", json=body)
+            self.assertEqual(result.status_code, 422)
+            self.assertIsInstance(result.json()["detail"], str)
+            self.assertNotIn("secret", result.text)
+        from model_answers import ContextLimitError
+        with patch.object(PolicyQA, "answer", side_effect=ContextLimitError("private")):
+            result = self.ask(revision)
+        self.assertEqual(result.status_code, 422)
+        self.assertNotIn("private", result.text)
+
+    def test_busy_ask_blocks_upload_and_second_ask(self):
+        revision = self.library()["revision"]
+        entered, release = Event(), Event()
+        def slow_answer(*args, **kwargs):
+            entered.set()
+            if not release.wait(10):
+                raise TimeoutError
+            return {"status": "abstained", "answer": "No", "citations": [],
+                    "before": [], "after": []}
+        with patch.object(PolicyQA, "answer", side_effect=slow_answer), ThreadPoolExecutor(1) as pool:
+            first = pool.submit(self.ask, revision)
+            try:
+                self.assertTrue(entered.wait(5))
+                response = self.ask(revision)
+                self.assertEqual(response.status_code, 503)
+                self.assertEqual(response.headers["retry-after"], "5")
+                self.assertEqual(self.upload([("a.txt", b"hello")]).status_code, 503)
+                self.assertEqual(self.client.get("/health").status_code, 200)
+            finally:
+                release.set()
+            self.assertEqual(first.result().status_code, 200)
+
+
+if __name__ == "__main__":
+    unittest.main()
