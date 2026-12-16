@@ -50,6 +50,10 @@ unset selects Riverglass again.
 
 See the [scale benchmark](SCALE.md) for Python, NumPy, Qdrant exact
 search and HNSW on 1,000 to 100,000 synthetic passages.
+In the [measured runs](SCALE.md#measured-results), NumPy had the lowest
+median among exact methods at 1k and 10k. At 100k, exact Qdrant was
+faster and found a relevant passage for every answerable held-out query.
+HNSW at ef=256 found one for only two of those 16 queries.
 
 Compose uses a private Qdrant service for exact cosine search. Only vectors
 and numeric IDs go to the database. Source text stays in the API process.
