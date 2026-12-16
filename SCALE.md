@@ -13,7 +13,7 @@ large collection of individually annotated policies.
 
 - Upload the vectors once. Record Docker memory before and after indexing.
   Wait for green status and full indexed coverage. Use M=16, ef_construct=100
-  and a 1 KB full-scan threshold. Compare exact Qdrant on the same collection
+  and a 10 KB full-scan threshold. Compare exact Qdrant on the same collection
   with HNSW using search ef values of 64 and 256.
 - Run the application Python loop and a single-threaded NumPy float32
   matrix scan with partial top-k selection. All methods return 20 IDs.

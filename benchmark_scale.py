@@ -158,19 +158,19 @@ def run(size):
     docs = passages(size)
     queries = [(s, q) for s in ("development", "held-out")
                for q in load_dataset(split=s)[1]["queries"]]
-    encoder = MiniLMEncoder()
-
-    def embed(texts):
-        return encoder.model.encode(texts, batch_size=128, normalize_embeddings=True,
-                                    convert_to_numpy=True, show_progress_bar=False).astype(np.float32)
-
-    matrix = embed([text for _, text in docs])
-    vectors = embed([q["question"] for _, q in queries])
     path = "scale_" + uuid4().hex
-    call(path, "PUT", {"vectors": {"size": encoder.dimensions, "distance": "Cosine"},
+    call(path, "PUT", {"vectors": {"size": MiniLMEncoder.dimensions, "distance": "Cosine"},
                        "optimizers_config": {"indexing_threshold": 0, "default_segment_number": 1},
-                       "hnsw_config": {"m": 16, "ef_construct": 100, "full_scan_threshold": 1}})
+                       "hnsw_config": {"m": 16, "ef_construct": 100, "full_scan_threshold": 10}})
     try:
+        encoder = MiniLMEncoder()
+
+        def embed(texts):
+            return encoder.model.encode(texts, batch_size=128, normalize_embeddings=True,
+                                        convert_to_numpy=True, show_progress_bar=False).astype(np.float32)
+
+        matrix = embed([text for _, text in docs])
+        vectors = embed([q["question"] for _, q in queries])
         report = upload(path, matrix)
         report.update(measure(path, docs, matrix, queries, vectors))
     finally:
