@@ -48,6 +48,9 @@ unset selects Riverglass again.
 
 ## Compare local search and Qdrant
 
+See the [scale benchmark](SCALE.md) for Python, NumPy, Qdrant exact
+search and HNSW on 1,000 to 100,000 synthetic passages.
+
 Compose uses a private Qdrant service for exact cosine search. Only vectors
 and numeric IDs go to the database. Source text stays in the API process.
 The database uses temporary storage. Restart the API after restarting

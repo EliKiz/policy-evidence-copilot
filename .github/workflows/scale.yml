@@ -1,0 +1,48 @@
+name: Vector search at scale
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'benchmark_scale.py'
+      - 'tests/test_scale.py'
+      - '.github/workflows/scale.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  scale:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        size: [1000, 10000, 100000]
+    env:
+      OMP_NUM_THREADS: '3'
+      MKL_NUM_THREADS: '3'
+      OPENBLAS_NUM_THREADS: '1'
+      HF_HUB_DISABLE_TELEMETRY: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.11'
+      - name: Prepare isolated database and CPU encoder
+        run: |
+          docker run -d --name policy-scale -p 127.0.0.1:6333:6333 -e QDRANT__TELEMETRY_DISABLED=true qdrant/qdrant:v1.14.1
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.10.0
+          python -m pip install -r requirements-embeddings.txt
+      - name: Measure exact and approximate search
+        run: |
+          lscpu
+          python benchmark_scale.py ${{ matrix.size }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: scale-${{ matrix.size }}
+          path: scale-${{ matrix.size }}.json
+          if-no-files-found: error
+      - if: always()
+        run: docker rm -f policy-scale
