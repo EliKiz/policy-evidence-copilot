@@ -30,6 +30,51 @@ examples. See [answer results](#riverglass-answer-results) for missed answers
 and the [held-out retrieval report](#held-out-retrieval-questions) for a case
 where reranking reduced quality.
 
+## Run the local REST API
+
+After installing the CPU and embedding dependencies in the demo above, add
+FastAPI for request validation and interactive docs, and Uvicorn to serve HTTP.
+These packages are optional for the CLI.
+
+```sh
+python -m pip install -r requirements-api.txt
+python -m uvicorn api:app --host 127.0.0.1 --port 8000 --workers 1
+```
+
+The service loads the corpus, index and models once at startup. Wait for
+startup to finish, then open [Swagger UI](http://127.0.0.1:8000/docs) or
+try these development questions in another terminal.
+
+```sh
+curl http://127.0.0.1:8000/health
+curl -H 'Content-Type: application/json' http://127.0.0.1:8000/v1/answers \
+  -d '{"question":"I misplaced my debit card at home. Can I turn off spending and switch it back on?"}'
+curl -H 'Content-Type: application/json' http://127.0.0.1:8000/v1/answers \
+  -d '{"question":"What monthly fee will I pay for international card purchases?"}'
+```
+
+- The first question should return `answered` with an `answer` and a
+  `citations` array containing the source ID `riverglass/card/v1#2` and
+  a verbatim `quote`.
+- The fee is missing. Expect `abstained` or `rejected`, a `reason`, an
+  insufficient-evidence message and no citations. An `unverified` response
+  means the model output could not be validated. All are HTTP 200 results.
+- Send only a string `question` with 1–1,000 characters after trimming.
+  Invalid requests or inputs exceeding the model context return HTTP 422.
+  The single worker accepts one inference at a time. On HTTP 503, wait for
+  the indicated `Retry-After` interval before retrying.
+
+To use [local files](#ask-about-local-files), run ingestion first and set
+`POLICY_CORPUS=.rag-cache/local-corpus.json` in the server environment.
+Restart after updating the corpus. Keep this unauthenticated demo on
+loopback. Anyone with access can read excerpts from the configured corpus.
+
+For offline API tests, install `requirements-api-test.txt` (includes HTTPX
+for the in-process test client) and run
+`python -m unittest discover -s tests -p test_api.py -v`. Set
+`RUN_MODEL_API_TESTS=1` with the demo dependencies installed to also check
+the two requests against the real CPU models. CI runs both checks.
+
 ## Ask a question with citations
 
 In a Python 3.11 virtual environment, install the model dependencies and ask a
