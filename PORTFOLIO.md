@@ -12,8 +12,9 @@ Original ideas aligned with the supplied AI Engineer resume. The Instagram reel 
 
 Run the [end-to-end demo](README.md#run-the-end-to-end-demo) to reproduce
 the document-to-answer flow described in [RAG_PLAN.md](RAG_PLAN.md).
-Use the [local REST API](README.md#run-the-local-rest-api) to query a
-configured corpus from another application.
+Start the [local REST API](README.md#run-the-local-rest-api) with
+[Docker Compose](README.md#start-with-docker-compose) to query a configured
+corpus from another application.
 
 ## Current delivery
 

@@ -1,0 +1,16 @@
+# Only runtime code, dependency lists and the synthetic demo corpus.
+**
+!api.py
+!copilot.py
+!dense_retrieval.py
+!ingest.py
+!model_answers.py
+!reranking.py
+!requirements-api.txt
+!requirements-embeddings.txt
+!requirements-pdf.txt
+!data/
+data/**
+!data/retrieval_v1/
+data/retrieval_v1/**
+!data/retrieval_v1/corpus.json

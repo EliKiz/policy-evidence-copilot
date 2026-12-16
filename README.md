@@ -2,6 +2,50 @@
 
 Independent portfolio project using **synthetic data only**. No employer code, documents, customers, or proprietary policies. AI-assisted development is disclosed in the commit history.
 
+## Start with Docker Compose
+
+With Docker and Compose v2 installed, run this from the repository root.
+
+```sh
+docker compose up --build --wait --wait-timeout 900
+```
+
+Open [Swagger UI](http://127.0.0.1:8000/docs) and try `POST /v1/answers`
+or use the [curl examples](#run-the-local-rest-api). There is no need to
+install Python on the host. The initial build and model downloads require
+network access and several GB of disk space. Allow enough memory for
+Qwen in float32 (about 6 GB of weights alone), both retrieval models and
+runtime overhead. Inference uses CPU. CI exercises Linux x86-64.
+
+Compose publishes the unauthenticated API on `127.0.0.1:8000` and waits
+for `/health`. Use `docker compose logs -f api` to follow startup.
+Run `docker compose down` to stop. Two named volumes survive this command.
+The `models` volume caches downloads and `corpus` stores the embedding index
+and any ingested document text. Adding `--volumes` deletes both, including
+the local corpus. The image includes only the synthetic Riverglass corpus.
+
+### Use your own files with Compose
+
+After building the image above, try this synthetic example in a POSIX shell.
+The ingestion command mounts one file read-only. The API reads the resulting
+JSON from the shared volume on startup.
+
+```sh
+mkdir -p .rag-cache
+printf '%s\n' 'The library opens at noon on Sundays.' > .rag-cache/library.txt
+docker compose run --rm -T -v "$PWD/.rag-cache/library.txt:/library.txt:ro" api python ingest.py /library.txt
+POLICY_CORPUS=.rag-cache/local-corpus.json docker compose up --force-recreate --wait --wait-timeout 900
+curl -H 'Content-Type: application/json' http://127.0.0.1:8000/v1/answers \
+  -d '{"question":"When does the library open on Sundays?"}'
+```
+
+The expected citation is `library.txt#L1-C0`. For other inputs, mount each
+readable text, Markdown or PDF file and pass its container path to
+`ingest.py`. The container runs as UID 10001. Each successful ingestion
+replaces the local corpus. Recreate the API with the same `POLICY_CORPUS`
+setting after updates. Running the first startup command with that variable
+unset selects Riverglass again.
+
 ## Run the end-to-end demo
 
 From a fresh checkout on Linux with Python 3.11, run these commands at

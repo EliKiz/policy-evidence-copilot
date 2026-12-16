@@ -1,0 +1,50 @@
+name: Docker Compose smoke test
+on:
+  pull_request:
+    paths:
+      - 'Dockerfile'
+      - '.dockerignore'
+      - 'compose.yaml'
+      - '.github/workflows/compose.yml'
+      - 'tests/compose_smoke.py'
+      - 'api.py'
+      - 'copilot.py'
+      - 'dense_retrieval.py'
+      - 'ingest.py'
+      - 'model_answers.py'
+      - 'reranking.py'
+      - 'requirements-*.txt'
+      - 'data/retrieval_v1/**'
+
+permissions:
+  contents: read
+
+jobs:
+  compose:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build and start the CPU service
+        run: |
+          docker compose config --quiet
+          docker compose up --build --wait --wait-timeout 900
+      - name: Check the bundled corpus over HTTP
+        run: |
+          docker compose exec -T api sh -c 'test "$(id -u)" != 0 && test -s .rag-cache/riverglass-dense.json'
+          python3 tests/compose_smoke.py
+      - name: Ingest a read-only text file and recreate the service
+        run: |
+          mkdir -p .rag-cache
+          printf '%s\n' 'The library opens at noon on Sundays.' > .rag-cache/library.txt
+          docker compose run --rm -T -v "$PWD/.rag-cache/library.txt:/library.txt:ro" api python ingest.py /library.txt
+          POLICY_CORPUS=.rag-cache/local-corpus.json docker compose up --force-recreate --wait --wait-timeout 900
+          python3 tests/compose_smoke.py --local
+      - name: Show service logs on failure
+        if: failure()
+        run: docker compose logs --no-color --tail 100
+      - name: Remove temporary CI containers and volumes
+        if: always()
+        run: docker compose down --volumes
