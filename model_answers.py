@@ -118,13 +118,24 @@ class PolicyQA:
         self.reranker = MiniLMReranker()
         self.model = LocalModel()
 
-    def answer(self, question, *, include_rankings=False):
+    def with_passages(self, passages):
+        """Build an independent in-memory index while sharing the loaded model weights."""
+        other = PolicyQA.__new__(PolicyQA)
+        other.search = DenseRetriever(passages, self.search.encoder, cache_path=None)
+        other.reranker = self.reranker
+        other.model = self.model
+        return other
+
+    def answer(self, question, *, include_rankings=False, include_evidence=False):
         candidates = self.search.search(question, k=20)
         evidence = rerank_hits(question, candidates, self.reranker)[:5]
         result = answer_from_evidence(question, evidence, self.model)
         if include_rankings:
             result["dense_top_five"] = [hit.source for hit in candidates[:5]]
             result["reranked_top_five"] = [hit.source for hit in evidence]
+        if include_evidence:
+            result["before"] = [{"source": hit.source, "quote": hit.text} for hit in candidates[:5]]
+            result["after"] = [{"source": hit.source, "quote": hit.text} for hit in evidence]
         return result
 
 

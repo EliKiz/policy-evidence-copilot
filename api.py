@@ -4,18 +4,94 @@ from contextlib import asynccontextmanager
 import json
 import os
 from pathlib import Path
+import re
 from threading import Lock
 from typing import Literal
+from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
+from starlette.concurrency import run_in_threadpool
+from starlette.datastructures import Headers, UploadFile
 
 from model_answers import CORPUS, ContextLimitError, PolicyQA
+from web_library import (
+    MAX_BODY_BYTES, MAX_FILE_BYTES, MAX_FILES, build_library, initial_library, validate_names,
+)
+
+WEB = Path(__file__).parent / "web"
+LOCAL_HOST = re.compile(r"(?:localhost|127\.0\.0\.1|\[::1\])(?::[0-9]{1,5})?", re.I)
+
+
+class LocalBoundary:
+    """Restrict the local UI to loopback hosts and same-origin browser requests."""
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        headers = Headers(scope=scope)
+        host = headers.get("host", "")
+        test_client = (host == "testserver" and (scope.get("client") or (None,))[0] == "testclient")
+        if not LOCAL_HOST.fullmatch(host) and not test_client:
+            await JSONResponse({"detail": "Untrusted host"}, status_code=403)(scope, receive, send)
+            return
+        origin = headers.get("origin")
+        fetch_site = headers.get("sec-fetch-site")
+        if origin is not None:
+            try:
+                parsed = urlsplit(origin)
+                valid_origin = (parsed.scheme == scope["scheme"] and parsed.netloc.lower() == host.lower()
+                                and not parsed.path and not parsed.query and not parsed.fragment)
+            except ValueError:
+                valid_origin = False
+            if not valid_origin:
+                await JSONResponse({"detail": "Cross-origin request rejected"}, status_code=403)(scope, receive, send)
+                return
+        if fetch_site and fetch_site not in {"same-origin", "none"}:
+            await JSONResponse({"detail": "Cross-origin request rejected"}, status_code=403)(scope, receive, send)
+            return
+        if scope["method"] == "POST" and scope["path"] == "/api/library":
+            # Bound the entire multipart body before the multipart parser allocates storage.
+            length = headers.get("content-length")
+            if length and (not length.isdecimal() or int(length) > MAX_BODY_BYTES):
+                await JSONResponse({"detail": "Upload is too large"}, status_code=413)(scope, receive, send)
+                return
+            body = bytearray()
+            while True:
+                message = await receive()
+                if message["type"] == "http.disconnect":
+                    return
+                body.extend(message.get("body", b""))
+                if len(body) > MAX_BODY_BYTES:
+                    await JSONResponse({"detail": "Upload is too large"}, status_code=413)(scope, receive, send)
+                    return
+                if not message.get("more_body", False):
+                    break
+            sent = False
+            async def replay():
+                nonlocal sent
+                if not sent:
+                    sent = True
+                    return {"type": "http.request", "body": bytes(body), "more_body": False}
+                return await receive()
+            await self.app(scope, replay, send)
+            return
+        await self.app(scope, receive, send)
 
 
 class Question(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     question: str = Field(strict=True, min_length=1, max_length=1000)
+
+
+class WebQuestion(Question):
+    revision: str = Field(strict=True, min_length=1, max_length=100)
 
 
 class Citation(BaseModel):
@@ -30,16 +106,54 @@ class Answer(BaseModel):
     reason: str | None = None
 
 
+class WebAnswer(BaseModel):
+    status: Literal["answered", "abstained", "rejected", "unverified"]
+    answer: str
+    citations: list[Citation]
+    before: list[Citation]
+    after: list[Citation]
+
+
+class Document(BaseModel):
+    name: str
+    chunks: int
+
+
+class LibraryDescription(BaseModel):
+    documents: list[Document]
+    revision: str
+    demo: bool
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     path = Path(os.environ.get("POLICY_CORPUS", CORPUS))
     passages = json.loads(path.read_text(encoding="utf-8"))["passages"]
     if not passages:
         raise ValueError("The policy corpus must contain at least one passage")
-    yield {"qa": PolicyQA(passages), "slot": Lock()}
+    qa = PolicyQA(passages)
+    # A mutable holder lets requests observe one complete replacement at a time.
+    library = {"current": initial_library(qa, passages, path.resolve() == CORPUS.resolve())}
+    yield {"qa": qa, "slot": Lock(), "library": library}
 
 
 app = FastAPI(title="Policy Evidence Copilot", lifespan=lifespan)
+app.add_middleware(LocalBoundary)
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(request: Request, error: RequestValidationError):
+    if request.url.path.startswith("/api/"):
+        return JSONResponse({"detail": "Invalid request"}, status_code=422)
+    from fastapi.exception_handlers import request_validation_exception_handler
+    return await request_validation_exception_handler(request, error)
+
+
+def acquire_slot(request):
+    if not hasattr(request.state, "qa"):
+        raise HTTPException(503, "Model unavailable")
+    if not request.state.slot.acquire(blocking=False):
+        raise HTTPException(503, "Inference is busy", headers={"Retry-After": "5"})
 
 
 @app.get("/health")
@@ -53,13 +167,73 @@ async def health(request: Request):
           responses={503: {"description": "Model unavailable or busy. Retry later."}})
 def answer(payload: Question, request: Request):
     """Ask a question about the corpus loaded at startup."""
-    if not hasattr(request.state, "qa"):
-        raise HTTPException(503, "Model unavailable")
-    if not request.state.slot.acquire(blocking=False):
-        raise HTTPException(503, "Inference is busy", headers={"Retry-After": "5"})
+    acquire_slot(request)
     try:
         return request.state.qa.answer(payload.question)
     except ContextLimitError as error:
         raise HTTPException(422, "Question and evidence exceed the model context") from error
     finally:
         request.state.slot.release()
+
+
+@app.get("/api/library", response_model=LibraryDescription)
+def get_library(request: Request):
+    return request.state.library["current"].describe()
+
+
+@app.post("/api/library", response_model=LibraryDescription)
+async def replace_library(request: Request):
+    acquire_slot(request)
+    try:
+        if not request.headers.get("content-type", "").lower().startswith("multipart/form-data"):
+            raise HTTPException(415, "Expected multipart form data")
+        async with request.form(max_files=MAX_FILES, max_fields=0) as form:
+            files = []
+            for field, upload in form.multi_items():
+                if field != "files" or not isinstance(upload, UploadFile):
+                    raise HTTPException(422, "Use the files field for uploads")
+                data = await upload.read(MAX_FILE_BYTES + 1)
+                files.append((upload.filename or "", data))
+        try:
+            validate_names(files)
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from error
+        try:
+            candidate = await run_in_threadpool(build_library, request.state.qa, files)
+        except (ValueError, OSError) as error:
+            # Parser errors can contain document text. Keep responses independent of input.
+            raise HTTPException(422, "Unable to read or index the supplied documents") from error
+        except Exception as error:
+            raise HTTPException(500, "Unable to index the supplied documents") from error
+        request.state.library["current"] = candidate
+        return candidate.describe()
+    finally:
+        request.state.slot.release()
+
+
+@app.post("/api/ask", response_model=WebAnswer)
+def web_ask(payload: WebQuestion, request: Request):
+    acquire_slot(request)
+    try:
+        library = request.state.library["current"]
+        if payload.revision != library.revision:
+            raise HTTPException(409, "Library changed. Refresh and try again.")
+        try:
+            result = library.qa.answer(payload.question, include_evidence=True)
+        except ContextLimitError as error:
+            raise HTTPException(422, "Question and evidence exceed the model context") from error
+        except Exception as error:
+            raise HTTPException(500, "Unable to answer the question") from error
+        return result
+    finally:
+        request.state.slot.release()
+
+
+@app.get("/", include_in_schema=False)
+def home():
+    if not (WEB / "index.html").is_file():
+        raise HTTPException(404, "Web interface unavailable")
+    return FileResponse(WEB / "index.html")
+
+
+app.mount("/static", StaticFiles(directory=WEB, check_dir=False), name="static")

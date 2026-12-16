@@ -1,0 +1,125 @@
+"""Ephemeral, single-user document library for the local web interface."""
+
+from collections import Counter
+from contextlib import contextmanager
+from dataclasses import dataclass
+import logging
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from urllib.parse import quote, unquote
+from unicodedata import normalize
+from uuid import uuid4
+
+from ingest import chunks
+
+MAX_FILES = 10
+MAX_FILE_BYTES = 5 * 1024 * 1024
+MAX_BODY_BYTES = MAX_FILES * MAX_FILE_BYTES + 64 * 1024
+MAX_PASSAGES = 2000
+
+
+@dataclass(frozen=True)
+class Library:
+    qa: object
+    documents: list
+    revision: str
+    demo: bool
+
+    def describe(self):
+        return {"documents": self.documents, "revision": self.revision, "demo": self.demo}
+
+
+def initial_library(qa, passages, demo):
+    counts = Counter(unquote(p["id"].split("#", 1)[0]) for p in passages)
+    return Library(qa, [{"name": name, "chunks": count} for name, count in counts.items()],
+                   uuid4().hex, demo)
+
+
+def validate_names(files):
+    if not 1 <= len(files) <= MAX_FILES:
+        raise ValueError(f"Upload between 1 and {MAX_FILES} files")
+    seen = set()
+    for name, data in files:
+        if (not name or len(name) > 160 or name.startswith(".")
+                or any(c in name for c in "/\\:\x00")
+                or any(ord(c) < 32 or ord(c) == 127 for c in name)
+                or Path(name).suffix.lower() not in {".pdf", ".md", ".txt"}):
+            raise ValueError("Use safe .pdf, .md or .txt filenames")
+        # macOS filesystems can treat canonically equivalent names as identical.
+        key = normalize("NFC", normalize("NFC", name).casefold())
+        if key in seen:
+            raise ValueError("Duplicate filenames are not allowed")
+        seen.add(key)
+        if not data:
+            raise ValueError("Empty files are not allowed")
+        if len(data) > MAX_FILE_BYTES:
+            raise ValueError("Each file must be at most 5 MiB")
+
+
+@contextmanager
+def quiet_pdf_logs():
+    """Discard parser diagnostics only while processing an uploaded PDF."""
+    logger = logging.getLogger("pypdf")
+    handlers, propagate = logger.handlers[:], logger.propagate
+    logger.handlers = [logging.NullHandler()]
+    logger.propagate = False
+    try:
+        yield
+    finally:
+        logger.handlers = handlers
+        logger.propagate = propagate
+
+
+def upload_sections(path):
+    if path.suffix.lower() == ".pdf":
+        try:
+            from pypdf import PdfReader
+        except ImportError as error:
+            raise ValueError("PDF support is unavailable") from error
+        # The CLI retains its normal diagnostics. Uploaded names and content never
+        # enter diagnostic output from the web parser.
+        with quiet_pdf_logs(), path.open("rb") as stream:
+            try:
+                reader = PdfReader(stream)
+                if reader.is_encrypted:
+                    raise ValueError("Encrypted PDF")
+                found_text = False
+                for number, page in enumerate(reader.pages, 1):
+                    text = page.extract_text()
+                    if "\x00" in text:
+                        raise ValueError("Invalid PDF text")
+                    if text.strip():
+                        found_text = True
+                        yield f"P{number}-", text
+                if not found_text:
+                    raise ValueError("No extractable PDF text")
+            except Exception as error:
+                raise ValueError("Invalid PDF") from error
+        return
+    text = path.read_text(encoding="utf-8-sig")
+    if not text.strip() or "\x00" in text:
+        raise ValueError("Invalid text")
+    yield "", text
+
+
+def build_library(qa, files):
+    """Parse and index a candidate before publishing it to the active library."""
+    with TemporaryDirectory(prefix="policy-upload-") as directory:
+        paths = []
+        for name, data in files:
+            path = Path(directory) / name
+            path.write_bytes(data)
+            paths.append(path)
+        passages = []
+        for path in sorted(paths, key=lambda item: item.name):
+            for location, text in upload_sections(path):
+                for line, offset, excerpt in chunks(text):
+                    if len(passages) >= MAX_PASSAGES:
+                        raise ValueError("Too many passages")
+                    source = f"{quote(path.name)}#{location}L{line}-C{offset}"
+                    passages.append({"id": source, "text": excerpt})
+    if not passages:
+        raise ValueError("No extractable text")
+    counts = Counter(unquote(p["id"].split("#", 1)[0]) for p in passages)
+    documents = [{"name": name, "chunks": counts[name]} for name, _ in files]
+    return Library(qa.with_passages(passages), documents, uuid4().hex, False)
