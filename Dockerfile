@@ -18,6 +18,8 @@ RUN python -m pip install --no-cache-dir --index-url https://download.pytorch.or
     && python -m pip install --no-cache-dir -r requirements-embeddings.txt -r requirements-api.txt -r requirements-pdf.txt \
     && python -m pip check
 
+COPY vector_store.py benchmark_vectors.py benchmark_retrieval.py retrieval_metrics.py ./
+COPY data/retrieval_v1/queries.json data/retrieval_v1/held_out.json ./data/retrieval_v1/
 COPY api.py copilot.py dense_retrieval.py ingest.py model_answers.py reranking.py ./
 COPY data/retrieval_v1/corpus.json ./data/retrieval_v1/corpus.json
 

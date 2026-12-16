@@ -54,6 +54,7 @@ class DenseRetriever:
         self.documents = tuple((document["id"], document["text"]) for document in documents)
         if len({source for source, _ in self.documents}) != len(self.documents):
             raise ValueError("Duplicate source IDs")
+        self.index = None
         self.encoder = encoder
         self.metadata = {**encoder.identity, "dimensions": encoder.dimensions}
         self.vectors = self._load_or_encode(Path(cache_path) if cache_path is not None else None)
@@ -94,7 +95,13 @@ class DenseRetriever:
             raise ValueError("k must be a positive integer")
         if not self.documents or not question.strip():
             return []
-        query = unit_vectors(self.encoder.encode([question]), 1, self.encoder.dimensions)[0]
+        backend = self.index if self.index is not None else self
+        return backend.search_vector(self.encode_query(question), k)
+
+    def encode_query(self, question):
+        return unit_vectors(self.encoder.encode([question]), 1, self.encoder.dimensions)[0]
+
+    def search_vector(self, query, k):
         hits = []
         for (source, text), vector in zip(self.documents, self.vectors, strict=True):
             similarity = math.fsum(a * b for a, b in zip(query, vector, strict=True))

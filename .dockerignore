@@ -1,6 +1,10 @@
 # Only runtime code, dependency lists and the synthetic demo corpus.
 **
 !api.py
+!vector_store.py
+!benchmark_vectors.py
+!benchmark_retrieval.py
+!retrieval_metrics.py
 !copilot.py
 !dense_retrieval.py
 !ingest.py
@@ -14,3 +18,5 @@ data/**
 !data/retrieval_v1/
 data/retrieval_v1/**
 !data/retrieval_v1/corpus.json
+!data/retrieval_v1/queries.json
+!data/retrieval_v1/held_out.json

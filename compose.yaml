@@ -1,5 +1,13 @@
 services:
+  qdrant:
+    image: qdrant/qdrant:v1.14.1
+    environment:
+      QDRANT__TELEMETRY_DISABLED: "true"
+    tmpfs:
+      - /qdrant/storage
   api:
+    depends_on:
+      - qdrant
     build: .
     ports:
       - "127.0.0.1:8000:8000"
@@ -7,6 +15,7 @@ services:
       - models:/home/rag/models
       - corpus:/app/.rag-cache
     environment:
+      POLICY_SEARCH: qdrant
       POLICY_CORPUS: ${POLICY_CORPUS:-data/retrieval_v1/corpus.json}
 
 volumes:

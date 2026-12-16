@@ -7,6 +7,10 @@ on:
       - 'compose.yaml'
       - '.github/workflows/compose.yml'
       - 'tests/compose_smoke.py'
+      - 'vector_store.py'
+      - 'benchmark_vectors.py'
+      - 'benchmark_retrieval.py'
+      - 'retrieval_metrics.py'
       - 'api.py'
       - 'copilot.py'
       - 'dense_retrieval.py'
@@ -35,6 +39,8 @@ jobs:
         run: |
           docker compose exec -T api sh -c 'test "$(id -u)" != 0 && test -s .rag-cache/riverglass-dense.json'
           python3 tests/compose_smoke.py
+      - name: Compare identical MiniLM vectors
+        run: docker compose run --rm -T --no-deps api python benchmark_vectors.py
       - name: Ingest a read-only text file and recreate the service
         run: |
           mkdir -p .rag-cache
