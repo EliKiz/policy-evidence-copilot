@@ -1,6 +1,7 @@
 """Generate and check cited answers over the Riverglass policy passages."""
 
 import argparse
+import os
 import json
 from pathlib import Path
 import re
@@ -110,6 +111,10 @@ def answer_from_evidence(question, hits, model):
 class PolicyQA:
     def __init__(self, passages, *, cache_path=Path(".rag-cache/riverglass-dense.json")):
         self.search = DenseRetriever(passages, MiniLMEncoder(), cache_path)
+        if os.environ.get("POLICY_SEARCH") == "qdrant":
+            from vector_store import QdrantIndex
+
+            self.search.index = QdrantIndex(self.search)
         self.reranker = MiniLMReranker()
         self.model = LocalModel()
 

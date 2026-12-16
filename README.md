@@ -46,6 +46,28 @@ replaces the local corpus. Recreate the API with the same `POLICY_CORPUS`
 setting after updates. Running the first startup command with that variable
 unset selects Riverglass again.
 
+## Compare local search and Qdrant
+
+Compose uses a private Qdrant service for exact cosine search. Only vectors
+and numeric IDs go to the database. Source text stays in the API process.
+The database uses temporary storage. Restart the API after restarting
+Qdrant to replay the vectors from the local cache. Changing the corpus
+selects a separate collection. Stop the stack to discard old collections.
+The Python CLI still uses the in-memory scan by default.
+
+With Compose running, execute the comparison from the repository root.
+
+```sh
+docker compose run --rm -T --no-deps api python benchmark_vectors.py
+```
+
+Both methods use the same 30 passages and normalized MiniLM vectors.
+Each question gets one untimed lookup per method for quality, followed by
+ten timed lookups per method in alternating order. Mean and median include
+HTTP for Qdrant and exclude embedding, indexing, reranking and generation.
+Ranking metrics use answerable questions only. This small fixture tests
+parity and overhead, not production throughput.
+
 ## Run the end-to-end demo
 
 From a fresh checkout on Linux with Python 3.11, run these commands at
