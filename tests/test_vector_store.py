@@ -1,6 +1,7 @@
 import unittest
 from unittest.mock import Mock, patch
 
+from benchmark_vectors import require_parity
 from dense_retrieval import DenseRetriever
 from vector_store import QdrantIndex
 
@@ -20,3 +21,11 @@ class VectorStoreTests(unittest.TestCase):
         self.assertTrue(request.call_args.args[1]["params"]["exact"])
         with self.assertRaises(RuntimeError):
             dense.index.search_vector([0, 1], 1)
+
+    def test_parity_checks_order_and_relevant_candidates_beyond_five(self):
+        cases = [{"id": "example", "relevant_ids": ["f"]}]
+        scan = [list("abcdef")]
+        require_parity(cases, scan, scan)
+        for changed in ("bacdef", "abcdeg"):
+            with self.assertRaisesRegex(SystemExit, "example"):
+                require_parity(cases, scan, [list(changed)])

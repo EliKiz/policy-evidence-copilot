@@ -9,6 +9,17 @@ from dense_retrieval import DenseRetriever, MiniLMEncoder
 from vector_store import QdrantIndex
 
 
+def require_parity(queries, scan, qdrant):
+    changed = []
+    for case, a, b in zip(queries, scan, qdrant, strict=True):
+        relevant = set(case["relevant_ids"])
+        if a[:5] != b[:5] or relevant.intersection(a) != relevant.intersection(b):
+            changed.append(case["id"])
+    if changed:
+        raise SystemExit(f"Top five or relevant candidates differ for {changed}")
+    print("Matching top five and relevant candidates for every query")
+
+
 def compare(dense, remote, split):
     corpus, labels = load_dataset(split=split)
     methods = {"scan": dense.search_vector, "qdrant": remote.search_vector}
@@ -27,10 +38,7 @@ def compare(dense, remote, split):
         report = build_report(corpus, labels, name, ids, ids)
         print(split, name, json.dumps(report["ranking"]),
               f"mean_ms={fmean(samples[name]):.4f} median_ms={median(samples[name]):.4f}")
-    print(split, "changed top five:", [
-        case["id"] for case, a, b in zip(labels["queries"], *rankings.values(), strict=True)
-        if a[:5] != b[:5]
-    ])
+    require_parity(labels["queries"], rankings["scan"], rankings["qdrant"])
 
 
 if __name__ == "__main__":
