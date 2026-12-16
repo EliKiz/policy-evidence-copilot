@@ -10,6 +10,12 @@
 !ingest.py
 !model_answers.py
 !reranking.py
+!web_library.py
+!web/
+web/**
+!web/index.html
+!web/app.css
+!web/app.js
 !requirements-api.txt
 !requirements-embeddings.txt
 !requirements-pdf.txt
