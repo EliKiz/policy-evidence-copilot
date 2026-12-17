@@ -27,14 +27,14 @@ the local corpus. The image includes only the synthetic Riverglass corpus.
 
 ### Use the workspace
 
-The workspace starts with the bundled synthetic Riverglass policies. Select a
+By default the workspace starts with the synthetic Riverglass policies. Select a
 suggested question or enter your own, then ask. The answer includes source
 quotes and the candidate rankings before and after reranking.
 
 Use the document library to upload UTF-8 text, Markdown or text-based PDF
 files. An upload replaces the workspace library for the current server
 process. Parsing uses temporary files that are removed after indexing.
-Uploaded vectors and passages are held in memory only. Restarting the API
+By default, uploaded vectors and passages are held in memory only. Restarting the API
 restores the startup corpus, which can be configured with `POLICY_CORPUS`.
 The existing
 `POST /v1/answers` endpoint continues to use the startup corpus.
@@ -48,6 +48,30 @@ enable PDF uploads.
 
 The Compose CI job exercises the workspace in Chromium at desktop and mobile
 sizes and uploads screenshots as the `workspace-screenshots` artifact.
+
+### Keep the web library across restarts
+
+To opt in, start the service with this setting **before** uploading.
+
+```sh
+POLICY_SAVE_LIBRARY=1 docker compose up --build --wait --wait-timeout 900
+```
+
+Each successful upload replaces one plaintext snapshot of extracted passages
+and source IDs, including filenames. Only the latest library is retained.
+The snapshot lives at `/app/.rag-cache/workspace-v1.json` in the Compose
+`corpus` volume or `.rag-cache/workspace-v1.json` for native runs.
+Keep that path reserved. Original files and questions are excluded.
+Indexing finishes before the snapshot is replaced. An unsuccessful upload
+leaves the active library and saved snapshot intact.
+
+Use the same setting on subsequent starts to rebuild the in-memory index
+and issue a fresh revision. The startup corpus still serves `/v1/answers`.
+Disabling the setting ignores the saved library without erasing it.
+To forget the snapshot, stop the API and remove just that file. For Compose,
+run `docker compose run --rm --no-deps api rm -f .rag-cache/workspace-v1.json`.
+If the snapshot is damaged, startup fails with persistence enabled. Move it
+aside or remove it before restarting.
 
 ### Use your own files with Compose
 

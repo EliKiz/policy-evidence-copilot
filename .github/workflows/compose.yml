@@ -37,7 +37,7 @@ jobs:
       - name: Build and start the CPU service
         run: |
           docker compose config --quiet
-          docker compose up --build --wait --wait-timeout 900
+          POLICY_SAVE_LIBRARY=1 docker compose up --build --wait --wait-timeout 900
       - name: Check the bundled corpus over HTTP
         run: |
           docker compose exec -T api sh -c 'test "$(id -u)" != 0 && test -s .rag-cache/riverglass-dense.json'
@@ -57,6 +57,24 @@ jobs:
           name: workspace-screenshots
           path: browser-artifacts/*.png
           if-no-files-found: warn
+      - name: Verify the uploaded library after container replacement
+        run: |
+          POLICY_SAVE_LIBRARY=1 docker compose up --no-deps --force-recreate --wait --wait-timeout 900 api
+          python3 - <<'PYTHON'
+          import json
+          from urllib.request import Request, urlopen
+
+          base = "http://127.0.0.1:8000/api/"
+          with urlopen(base + "library", timeout=10) as response:
+              library = json.load(response)
+          assert library["documents"] == [{"name": "library.txt", "chunks": 1}]
+          payload = {"question": "When does the library open on Sundays?", "revision": library["revision"]}
+          request = Request(base + "ask", json.dumps(payload).encode(), {"Content-Type": "application/json"})
+          with urlopen(request, timeout=180) as response:
+              result = json.load(response)
+          assert result["status"] == "answered"
+          assert result["citations"] == [{"source": "library.txt#L1-C0", "quote": "The library opens at noon on Sundays."}]
+          PYTHON
       - name: Compare identical MiniLM vectors
         run: docker compose run --rm -T --no-deps api python benchmark_vectors.py
       - name: Ingest a read-only text file and recreate the service

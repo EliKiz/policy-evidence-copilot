@@ -1,11 +1,13 @@
-"""Ephemeral, single-user document library for the local web interface."""
+"""Single-user document library for the local web interface."""
 
 from collections import Counter
 from contextlib import contextmanager
 from dataclasses import dataclass
+import json
 import logging
+import os
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from tempfile import NamedTemporaryFile, TemporaryDirectory
 from urllib.parse import quote, unquote
 from unicodedata import normalize
 from uuid import uuid4
@@ -29,7 +31,53 @@ class Library:
         return {"documents": self.documents, "revision": self.revision, "demo": self.demo}
 
 
+def snapshot_path():
+    if os.environ.get("POLICY_SAVE_LIBRARY") != "1":
+        return None
+    path = Path(".rag-cache/workspace-v1.json")
+    configured = os.environ.get("POLICY_CORPUS")
+    if configured and Path(configured).resolve() == path.resolve():
+        raise ValueError("Use a separate startup corpus and workspace snapshot")
+    return path
+
+
+def save_snapshot(path, passages):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = None
+    try:
+        with NamedTemporaryFile(mode="w", dir=path.parent, encoding="utf-8", delete=False) as stream:
+            temporary = Path(stream.name)
+            json.dump({"version": 1, "passages": passages}, stream)
+        temporary.replace(path)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+
+
+def restore_passages(path):
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict) or data.get("version") != 1:
+        raise ValueError("Unsupported workspace snapshot")
+    passages = data.get("passages")
+    if not isinstance(passages, list) or not 1 <= len(passages) <= MAX_PASSAGES:
+        raise ValueError("Invalid workspace snapshot size")
+    seen = set()
+    for row in passages:
+        if not isinstance(row, dict) or any(
+            not isinstance(row.get(field), str) or not row[field].strip()
+            for field in ("id", "text")
+        ) or row["id"] in seen:
+            raise ValueError("Invalid workspace passage")
+        seen.add(row["id"])
+    return passages
+
+
 def initial_library(qa, passages, demo):
+    path = snapshot_path()
+    if path is not None and path.exists():
+        passages = restore_passages(path)
+        qa = qa.with_passages(passages)
+        demo = False
     counts = Counter(unquote(p["id"].split("#", 1)[0]) for p in passages)
     return Library(qa, [{"name": name, "chunks": count} for name, count in counts.items()],
                    uuid4().hex, demo)
@@ -111,7 +159,7 @@ def build_library(qa, files):
             path.write_bytes(data)
             paths.append(path)
         passages = []
-        for path in sorted(paths, key=lambda item: item.name):
+        for path in paths:
             for location, text in upload_sections(path):
                 for line, offset, excerpt in chunks(text):
                     if len(passages) >= MAX_PASSAGES:
@@ -122,4 +170,11 @@ def build_library(qa, files):
         raise ValueError("No extractable text")
     counts = Counter(unquote(p["id"].split("#", 1)[0]) for p in passages)
     documents = [{"name": name, "chunks": counts[name]} for name, _ in files]
-    return Library(qa.with_passages(passages), documents, uuid4().hex, False)
+    candidate = Library(qa.with_passages(passages), documents, uuid4().hex, False)
+    snapshot = snapshot_path()
+    if snapshot is not None:
+        try:
+            save_snapshot(snapshot, passages)
+        except OSError as error:
+            raise RuntimeError("Unable to save workspace snapshot") from error
+    return candidate
