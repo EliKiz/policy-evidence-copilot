@@ -126,6 +126,14 @@ class PolicyQA:
         other.model = self.model
         return other
 
+    def with_vectors(self, passages, vectors):
+        """Share loaded models while attaching a worker's precomputed index."""
+        other = PolicyQA.__new__(PolicyQA)
+        other.search = DenseRetriever.from_vectors(passages, self.search.encoder, vectors)
+        other.reranker = self.reranker
+        other.model = self.model
+        return other
+
     def answer(self, question, *, include_rankings=False, include_evidence=False):
         candidates = self.search.search(question, k=20)
         evidence = rerank_hits(question, candidates, self.reranker)[:5]

@@ -59,6 +59,19 @@ class DenseRetriever:
         self.metadata = {**encoder.identity, "dimensions": encoder.dimensions}
         self.vectors = self._load_or_encode(Path(cache_path) if cache_path is not None else None)
 
+    @classmethod
+    def from_vectors(cls, documents, encoder, vectors):
+        """Attach validated worker vectors without encoding the documents again."""
+        instance = cls.__new__(cls)
+        instance.documents = tuple((document["id"], document["text"]) for document in documents)
+        if len({source for source, _ in instance.documents}) != len(instance.documents):
+            raise ValueError("Duplicate source IDs")
+        instance.encoder = encoder
+        instance.metadata = {**encoder.identity, "dimensions": encoder.dimensions}
+        instance.index = None
+        instance.vectors = unit_vectors(vectors, len(instance.documents), encoder.dimensions)
+        return instance
+
     def _load_or_encode(self, path):
         signature = {
             "format": 1,

@@ -2,6 +2,9 @@
 
 import json
 from pathlib import Path
+import subprocess
+import time
+from urllib.request import urlopen
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -53,6 +56,43 @@ def ask(page, question):
     return result
 
 
+def library():
+    with urlopen(URL + "/api/library", timeout=10) as response:
+        return json.load(response)
+
+
+def upload(page, name, content):
+    with page.expect_response(
+        lambda response: response.url == f"{URL}/api/library" and response.request.method == "POST",
+        timeout=180_000,
+    ) as pending:
+        page.locator("#file-input").set_input_files({
+            "name": name, "mimeType": "text/plain", "buffer": content,
+        })
+    response = pending.value
+    assert response.status == 202, f"Upload failed: {response.status} {response.text()}"
+    job = response.json()
+    assert job["status"] == "queued" and isinstance(job["job_id"], str), job
+    return job["job_id"]
+
+
+def wait_for_job(job_id, expected):
+    deadline = time.monotonic() + 600
+    while time.monotonic() < deadline:
+        with urlopen(URL + "/api/jobs/" + job_id, timeout=10) as response:
+            job = json.load(response)
+        if job["status"] in {"ready", "failed"}:
+            assert job["status"] == expected, job
+            return job
+        assert job["status"] in {"queued", "indexing"}, job
+        time.sleep(1)
+    raise AssertionError(f"Indexing job {job_id} did not finish")
+
+
+def compose(*args):
+    subprocess.run(["docker", "compose", *args], cwd=ROOT, check=True)
+
+
 def main():
     ARTIFACTS.mkdir(exist_ok=True)
     queries = json.loads((ROOT / "data/retrieval_v1/queries.json").read_text())
@@ -83,17 +123,29 @@ def main():
         screenshot(page, "mobile-answer")
         page.set_viewport_size(DESKTOP)
 
-        with page.expect_response(
-            lambda response: response.url == f"{URL}/api/library" and response.request.method == "POST",
-            timeout=180_000,
-        ) as pending:
-            page.locator("#file-input").set_input_files({
-                "name": "library.txt",
-                "mimeType": "text/plain",
-                "buffer": LIBRARY_TEXT.encode(),
-            })
-        response = pending.value
-        assert response.ok, f"Upload failed: {response.status} {response.text()}"
+        # Hold the worker to make the queued state and old-library availability deterministic.
+        previous = library()
+        compose("stop", "worker")
+        try:
+            job_id = upload(page, "invalid.txt", b"\xff\xfe\x00")
+            expect(page.get_by_test_id("indexing-status")).to_contain_text("Queued for indexing")
+            pending_library = library()
+            assert pending_library["revision"] == previous["revision"], pending_library
+            assert pending_library["job_id"] == job_id, pending_library
+            result = ask(page, question)
+            assert result["status"] == "answered", result
+            assert any(c["source"] == "riverglass/card/v1#2" for c in result["citations"]), result
+        finally:
+            compose("start", "worker")
+        wait_for_job(job_id, "failed")
+        expect(page.get_by_test_id("indexing-status")).to_contain_text("Indexing failed", timeout=600_000)
+        expect(page.locator("#library-error")).to_be_visible()
+        assert library()["revision"] == previous["revision"]
+
+        job_id = upload(page, "library.txt", LIBRARY_TEXT.encode())
+        job = wait_for_job(job_id, "ready")
+        expect(page.get_by_test_id("indexing-status")).to_contain_text("Indexing complete", timeout=600_000)
+        assert job["library"]["revision"] != previous["revision"], job
         expect(page.locator("#document-list")).to_contain_text("library.txt", timeout=30_000)
         expect(page.get_by_test_id("answer-text")).to_be_hidden()
         result = ask(page, "When does the library open on Sundays?")
@@ -105,7 +157,7 @@ def main():
         expect(page.get_by_test_id("citations")).to_contain_text("library.txt#L1-C0")
         check_rankings(page, result)
         browser.close()
-    print("Verified workspace, rankings, mobile width and uploaded document citation.")
+    print("Verified workspace, queued and failed jobs, previous library, and uploaded document citation.")
 
 
 if __name__ == "__main__":

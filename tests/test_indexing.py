@@ -1,0 +1,209 @@
+"""Offline tests for the Redis-backed indexing lifecycle."""
+
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import chdir
+from importlib.util import find_spec
+import json
+import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from threading import Lock
+import time
+import unittest
+from unittest.mock import patch
+
+from indexing import (
+    IndexJobs, QUEUE, index_files, key, pack_files, unpack_files, validate_result,
+)
+from tests.test_web import Encoder, fake_qa
+
+HAS_API = all(find_spec(name) for name in ("fastapi", "httpx", "multipart"))
+
+
+class FakeRedis:
+    """Small in-memory implementation of the Redis operations used by the API."""
+    def __init__(self):
+        self.data = {}
+        self.queue = []
+        self.lock = Lock()
+
+    def pipeline(self, transaction=True):
+        return self
+
+    def set(self, key, value, **kwargs):
+        with self.lock:
+            self.data[key] = value.encode() if isinstance(value, str) else value
+        return self
+
+    def get(self, key):
+        with self.lock:
+            return self.data.get(key)
+
+    def delete(self, *keys):
+        with self.lock:
+            for key in keys:
+                self.data.pop(key, None)
+        return self
+
+    def rpush(self, key, value):
+        assert key == QUEUE
+        with self.lock:
+            self.queue.append(value)
+        return self
+
+    def lrem(self, key, count, value):
+        with self.lock:
+            self.queue = [item for item in self.queue if item != value]
+        return self
+
+    def expire(self, key, ttl):
+        return self
+
+    def execute(self):
+        return []
+
+    def close(self):
+        pass
+
+
+def wait_for(check, timeout=4):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        result = check()
+        if result:
+            return result
+        time.sleep(0.02)
+    raise AssertionError("Timed out waiting for job")
+
+
+class IndexValidationTests(unittest.TestCase):
+    def test_round_trip_and_result_validation(self):
+        files = [("guide.md", b"The library opens at noon.")]
+        self.assertEqual(unpack_files(pack_files(files)), files)
+        encoder = Encoder()
+        data = index_files(files, encoder)
+        passages, vectors = validate_result(json.dumps(data).encode(), ["guide.md"], encoder)
+        self.assertEqual(passages[0]["id"], "guide.md#L1-C0")
+        self.assertEqual(len(vectors), 1)
+        for change in ("model", "vector", "nan", "source", "nul", "duplicate"):
+            broken = json.loads(json.dumps(data))
+            if change == "model":
+                broken["model"]["id"] = "other"
+            elif change == "vector":
+                broken["vectors"] = [[1]]
+            elif change == "nan":
+                broken["vectors"] = [[float("nan"), 1]]
+            elif change == "source":
+                broken["passages"][0]["id"] = "../other#L1-C0"
+            elif change == "nul":
+                broken["passages"][0]["text"] += "\x00"
+            else:
+                broken["passages"].append(broken["passages"][0])
+                broken["vectors"].append(broken["vectors"][0])
+            with self.subTest(change=change), self.assertRaises((ValueError, TypeError)):
+                validate_result(json.dumps(broken).encode(), ["guide.md"], encoder)
+
+    def test_shutdown_prevents_late_publication(self):
+        redis = FakeRedis()
+        jobs = IndexJobs(redis, timeout=5)
+        qa = fake_qa([{"id": "old#1", "text": "Old"}])
+        library = {"current": "original"}
+        job = jobs.submit([("guide.md", b"New")], library, qa)
+        jobs.close()
+        redis.set(key(job, "status"), "finished")
+        time.sleep(0.25)
+        self.assertEqual(library["current"], "original")
+        self.assertEqual(jobs.get(job)["status"], "failed")
+        self.assertIsNone(redis.get(key(job, "lease")))
+
+
+@unittest.skipUnless(HAS_API, "Install requirements-api-test.txt")
+class AsyncIndexTests(unittest.TestCase):
+    def setUp(self):
+        from fastapi.testclient import TestClient
+        from api import app
+
+        self.root = Path(self.enterContext(TemporaryDirectory()))
+        corpus = self.root / "corpus.json"
+        corpus.write_text(json.dumps({"passages": [{"id": "old#1", "text": "Old library."}]}))
+        self.redis = FakeRedis()
+        self.enterContext(patch.dict(os.environ, POLICY_CORPUS=str(corpus),
+                                     POLICY_REDIS_URL="redis://test", POLICY_SAVE_LIBRARY="0",
+                                     POLICY_INDEX_TIMEOUT_SECONDS="2"))
+        self.enterContext(patch("api.redis_client", return_value=self.redis))
+        self.enterContext(patch("api.PolicyQA", side_effect=fake_qa))
+        self.client = self.enterContext(TestClient(app, base_url="http://localhost",
+                                                   raise_server_exceptions=False))
+
+    def upload(self, data=b"The library opens at noon."):
+        return self.client.post("/api/library", files=[("files", ("guide.md", data))])
+
+    def job(self, job):
+        return self.client.get("/api/jobs/" + job).json()
+
+    def finish(self, job, data=None):
+        result = index_files([("guide.md", data or b"The library opens at noon.")], Encoder())
+        self.redis.set(key(job, "result"), json.dumps(result))
+        self.redis.set(key(job, "status"), "finished")
+
+    def test_queue_publish_and_ask_old_library_without_inference_lock(self):
+        initial = self.client.get("/api/library").json()
+        result = self.upload()
+        self.assertEqual(result.status_code, 202, result.text)
+        job = result.json()["job_id"]
+        self.assertEqual(result.json()["status"], "queued")
+        self.assertEqual(self.client.get("/api/library").json()["job_id"], job)
+        self.assertEqual(self.upload().status_code, 409)
+        self.redis.set(key(job, "status"), "indexing")
+        wait_for(lambda: self.job(job)["status"] == "indexing")
+        answer = self.client.post("/api/ask", json={"question": "library?", "revision": initial["revision"]})
+        self.assertEqual(answer.status_code, 200, answer.text)
+        self.finish(job)
+        wait_for(lambda: self.job(job)["status"] == "ready")
+        current = self.client.get("/api/library").json()
+        self.assertNotIn("job_id", current)
+        self.assertEqual(current, self.job(job)["library"])
+        self.assertNotEqual(current["revision"], initial["revision"])
+        self.assertEqual(self.client.post("/api/ask", json={
+            "question": "library?", "revision": initial["revision"]}).status_code, 409)
+        self.assertIsNone(self.redis.get(key(job, "payload")))
+
+    def test_failure_timeout_and_invalid_result_preserve_library(self):
+        initial = self.client.get("/api/library").json()
+        for failure in ("failed", "invalid", "timeout"):
+            with self.subTest(failure=failure):
+                job = self.upload().json()["job_id"]
+                if failure == "failed":
+                    self.redis.set(key(job, "status"), "failed")
+                elif failure == "invalid":
+                    self.redis.set(key(job, "result"), b'{"secret":"private"}')
+                    self.redis.set(key(job, "status"), "finished")
+                wait_for(lambda: self.job(job)["status"] == "failed")
+                self.assertNotIn("private", str(self.job(job)))
+                self.assertEqual(self.client.get("/api/library").json(), initial)
+                self.assertIsNone(self.redis.get(key(job, "lease")))
+
+    def test_snapshot_failure_preserves_library_and_snapshot(self):
+        initial = self.client.get("/api/library").json()
+        with chdir(self.root), patch.dict(os.environ, POLICY_SAVE_LIBRARY="1"):
+            with patch("indexing.persist_library", side_effect=OSError("private")):
+                job = self.upload().json()["job_id"]
+                self.finish(job)
+                wait_for(lambda: self.job(job)["status"] == "failed")
+        self.assertEqual(self.client.get("/api/library").json(), initial)
+        self.assertFalse((self.root / ".rag-cache/workspace-v1.json").exists())
+
+    def test_overlapping_submissions_only_one_accepted(self):
+        with ThreadPoolExecutor(4) as pool:
+            results = list(pool.map(lambda _: self.upload().status_code, range(4)))
+        self.assertEqual(sorted(results), [202, 409, 409, 409])
+
+    def test_invalid_upload_does_not_enqueue(self):
+        result = self.client.post("/api/library", files=[("files", ("../bad.txt", b"x"))])
+        self.assertEqual(result.status_code, 422)
+        self.assertEqual(self.redis.queue, [])
+        self.assertEqual(self.client.get("/api/jobs/unknown").status_code, 404)
+
+
+if __name__ == "__main__":
+    unittest.main()

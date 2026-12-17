@@ -150,31 +150,49 @@ def upload_sections(path):
     yield "", text
 
 
-def build_library(qa, files):
-    """Parse and index a candidate before publishing it to the active library."""
+def parse_uploads(files):
+    """Parse validated uploads using generated temporary filenames."""
+    validate_names(files)
+    passages = []
     with TemporaryDirectory(prefix="policy-upload-") as directory:
-        paths = []
-        for name, data in files:
-            path = Path(directory) / name
+        for number, (name, data) in enumerate(files):
+            path = Path(directory) / (str(number) + Path(name).suffix.lower())
             path.write_bytes(data)
-            paths.append(path)
-        passages = []
-        for path in paths:
             for location, text in upload_sections(path):
                 for line, offset, excerpt in chunks(text):
                     if len(passages) >= MAX_PASSAGES:
                         raise ValueError("Too many passages")
-                    source = f"{quote(path.name)}#{location}L{line}-C{offset}"
+                    source = f"{quote(name)}#{location}L{line}-C{offset}"
                     passages.append({"id": source, "text": excerpt})
     if not passages:
         raise ValueError("No extractable text")
+    return passages
+
+
+def describe_passages(passages, names):
     counts = Counter(unquote(p["id"].split("#", 1)[0]) for p in passages)
-    documents = [{"name": name, "chunks": counts[name]} for name, _ in files]
-    candidate = Library(qa.with_passages(passages), documents, uuid4().hex, False)
+    return [{"name": name, "chunks": counts[name]} for name in names]
+
+
+def make_library(qa, passages, names, vectors=None):
+    documents = describe_passages(passages, names)
+    indexed = (qa.with_passages(passages) if vectors is None
+               else qa.with_vectors(passages, vectors))
+    return Library(indexed, documents, uuid4().hex, False)
+
+
+def persist_library(passages):
     snapshot = snapshot_path()
     if snapshot is not None:
         try:
             save_snapshot(snapshot, passages)
         except OSError as error:
             raise RuntimeError("Unable to save workspace snapshot") from error
+
+
+def build_library(qa, files):
+    """Parse and index a candidate before publishing it to the active library."""
+    passages = parse_uploads(files)
+    candidate = make_library(qa, passages, [name for name, _ in files])
+    persist_library(passages)
     return candidate

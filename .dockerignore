@@ -11,6 +11,7 @@
 !model_answers.py
 !reranking.py
 !web_library.py
+!indexing.py
 !web/
 web/**
 !web/index.html
