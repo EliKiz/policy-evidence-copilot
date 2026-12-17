@@ -1,7 +1,10 @@
 "use strict";
 
 const $ = (id) => document.getElementById(id);
-const state = { revision: null, demo: false, busy: false };
+const state = {
+  revision: null, demo: false, asking: false, uploading: false, jobId: null,
+  askSequence: 0, librarySequence: 0
+};
 const names = {
   access: "Account access", accounts: "Accounts", address: "Address changes",
   atm: "ATM services", card: "Debit cards", complaints: "Complaints",
@@ -31,12 +34,11 @@ function displayName(name, demo) {
   return match ? (names[match[1]] || match[1].replace(/[-_]/g, " ")) : name;
 }
 
-function setBusy(busy) {
-  state.busy = busy;
-  $("ask-button").disabled = busy || !state.revision;
-  $("dropzone").disabled = busy;
-  $("file-input").disabled = busy;
-  document.querySelectorAll(".sample").forEach((button) => { button.disabled = busy; });
+function updateControls() {
+  $("ask-button").disabled = state.asking || !state.revision;
+  $("dropzone").disabled = state.uploading || Boolean(state.jobId) || !state.revision;
+  $("file-input").disabled = $("dropzone").disabled;
+  document.querySelectorAll(".sample").forEach((button) => { button.disabled = state.asking; });
 }
 
 function connection(status, text) {
@@ -50,11 +52,32 @@ function clearAnswer() {
   $("welcome").hidden = false;
 }
 
+function invalidateAnswers() {
+  state.askSequence++;
+  state.asking = false;
+  clearAnswer();
+  updateControls();
+}
+
+function indexingStatus(message, phase = "working") {
+  const status = $("indexing-status");
+  status.hidden = !message;
+  status.className = "indexing-status" + (phase === "working" ? "" : " " + phase);
+  status.replaceChildren();
+  if (!message) return;
+  if (phase === "working") {
+    const spinner = element("span", "spinner");
+    spinner.setAttribute("aria-hidden", "true");
+    status.append(spinner);
+  }
+  status.append(element("span", "", message));
+}
+
 function renderLibrary(data) {
   if (!data || !Array.isArray(data.documents) || typeof data.revision !== "string") {
     throw new Error("The library response was invalid.");
   }
-  if (state.revision && state.revision !== data.revision) clearAnswer();
+  if (state.revision && state.revision !== data.revision) invalidateAnswers();
   state.revision = data.revision;
   state.demo = Boolean(data.demo);
   $("library-mode").textContent = state.demo ? "Demo library" : "Uploaded library";
@@ -77,7 +100,7 @@ function renderLibrary(data) {
   $("samples").hidden = !state.demo;
   document.querySelector(".prompt-label").hidden = !state.demo;
   connection("ready", "Library ready");
-  setBusy(state.busy);
+  updateControls();
 }
 
 async function request(url, options) {
@@ -85,7 +108,7 @@ async function request(url, options) {
   let body;
   try { body = await response.json(); } catch { body = {}; }
   if (!response.ok) {
-    const error = new Error(typeof body.detail === "string" ? body.detail : "The request could not be completed.");
+    const error = new Error(body && typeof body.detail === "string" ? body.detail : "The request could not be completed.");
     error.status = response.status;
     throw error;
   }
@@ -93,12 +116,73 @@ async function request(url, options) {
 }
 
 async function refreshLibrary() {
-  renderLibrary(await request("/api/library"));
+  const sequence = ++state.librarySequence;
+  const data = await request("/api/library");
+  if (sequence === state.librarySequence) {
+    renderLibrary(data);
+    if (typeof data.job_id === "string" && !state.jobId) startJob(data.job_id);
+  }
+  return data;
 }
 
 function showLibraryError(message) {
   $("library-error").textContent = message;
   $("library-error").hidden = !message;
+}
+
+function startJob(jobId) {
+  state.jobId = jobId;
+  showLibraryError("");
+  indexingStatus("Queued for indexing. You can keep asking the current library.");
+  updateControls();
+  pollJob(jobId);
+}
+
+async function pollJob(jobId) {
+  if (state.jobId !== jobId) return;
+  try {
+    const job = await request("/api/jobs/" + encodeURIComponent(jobId));
+    if (state.jobId !== jobId) return;
+    if (job.status === "queued" || job.status === "indexing") {
+      indexingStatus((job.status === "queued" ? "Queued for indexing." : "Indexing documents.") +
+        " You can keep asking the current library.");
+    } else if (job.status === "ready") {
+      // Read the current library from the server before switching the interface.
+      const library = await refreshLibrary();
+      if (state.jobId !== jobId) return;
+      if (state.revision !== library.revision) throw new Error("Library refresh was superseded.");
+      invalidateAnswers();
+      state.jobId = null;
+      indexingStatus("Indexing complete. The new library is ready.", "complete");
+      updateControls();
+      return;
+    } else if (job.status === "failed") {
+      state.jobId = null;
+      indexingStatus("Indexing failed. The previous library remains available.", "failed");
+      showLibraryError(typeof job.detail === "string" ? job.detail : "Could not index these documents.");
+      updateControls();
+      return;
+    } else {
+      throw new Error("Unexpected indexing status.");
+    }
+  } catch (error) {
+    if (state.jobId !== jobId) return;
+    // A missing job can occur after a server restart. Reconnect to the library.
+    if (error.status === 404) {
+      try {
+        const library = await refreshLibrary();
+        if (state.jobId !== jobId) return;
+        state.jobId = null;
+        indexingStatus("", "failed");
+        showLibraryError("The indexing job is no longer available. Check the current library before uploading again.");
+        updateControls();
+        if (typeof library.job_id === "string" && library.job_id !== jobId) startJob(library.job_id);
+        return;
+      } catch { /* Retry the connection below. */ }
+    }
+    indexingStatus("Cannot check indexing progress. Retrying… The current library remains available.");
+  }
+  if (state.jobId === jobId) window.setTimeout(() => pollJob(jobId), 1500);
 }
 
 function showAnswerError(message) {
@@ -182,8 +266,11 @@ function renderAnswer(question, data) {
 async function askQuestion(event) {
   event.preventDefault();
   const question = $("question").value.trim();
-  if (!question || state.busy || !state.revision) return;
-  setBusy(true);
+  if (!question || state.asking || !state.revision) return;
+  const sequence = ++state.askSequence;
+  const revision = state.revision;
+  state.asking = true;
+  updateControls();
   $("welcome").hidden = true;
   const area = $("answer-area");
   area.hidden = false;
@@ -199,32 +286,41 @@ async function askQuestion(event) {
     const data = await request("/api/ask", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ question, revision: state.revision })
+      body: JSON.stringify({ question, revision })
     });
+    if (sequence !== state.askSequence || revision !== state.revision) return;
     renderAnswer(question, data);
     $("question").value = "";
     $("research-body").scrollTop = 0;
     if (area.getBoundingClientRect().top < 0) area.scrollIntoView({ block: "start", behavior: "instant" });
   } catch (error) {
+    if (sequence !== state.askSequence || revision !== state.revision) return;
     if (error.status === 409) {
       try {
         await refreshLibrary();
-        showAnswerError("The library changed. Review the current documents and ask again.");
+        if (!state.asking || sequence === state.askSequence) {
+          showAnswerError("The library changed. Review the current documents and ask again.");
+        }
       } catch {
-        state.revision = null;
-        connection("offline", "Unavailable");
-        showAnswerError("The library changed and could not be refreshed. Reload the page to reconnect.");
+        if (sequence === state.askSequence) {
+          state.revision = null;
+          connection("offline", "Unavailable");
+          showAnswerError("The library changed and could not be refreshed. Reload the page to reconnect.");
+        }
       }
     } else {
       showAnswerError(error.message || "Unable to ask the library. Please try again.");
     }
   } finally {
-    setBusy(false);
+    if (sequence === state.askSequence) {
+      state.asking = false;
+      updateControls();
+    }
   }
 }
 
 async function uploadFiles(fileList) {
-  if (state.busy) return;
+  if (state.uploading || state.jobId || !state.revision) return;
   const files = Array.from(fileList || []);
   if (!files.length) return;
   showLibraryError("");
@@ -235,19 +331,32 @@ async function uploadFiles(fileList) {
   }
   const form = new FormData();
   files.forEach((file) => form.append("files", file));
-  setBusy(true);
-  $("library-mode").textContent = "Indexing files…";
+  state.uploading = true;
+  updateControls();
+  indexingStatus("Uploading documents…");
   try {
     const data = await request("/api/library", { method: "POST", body: form });
-    renderLibrary(data);
-    clearAnswer();
-    $("question").value = "";
+    if (typeof data.job_id === "string" && data.status === "queued") {
+      startJob(data.job_id);
+    } else {
+      // Invalidate any older library request before applying a synchronous upload.
+      state.librarySequence++;
+      renderLibrary(data);
+      invalidateAnswers();
+      $("question").value = "";
+      indexingStatus("Indexing complete. The new library is ready.", "complete");
+    }
   } catch (error) {
-    $("library-mode").textContent = state.demo ? "Demo library" : "Uploaded library";
+    indexingStatus("", "failed");
     showLibraryError(error.message || "Upload failed. Please try again.");
+    // A lost response or a conflict may still leave a job running on the server.
+    if (!error.status || error.status === 409) {
+      try { await refreshLibrary(); } catch { /* Keep the current library available. */ }
+    }
   } finally {
     $("file-input").value = "";
-    setBusy(false);
+    state.uploading = false;
+    updateControls();
   }
 }
 
@@ -271,7 +380,7 @@ const drop = $("dropzone");
 drop.addEventListener("dragenter", (event) => {
   event.preventDefault();
   dragDepth++;
-  if (!state.busy) drop.classList.add("dragging");
+  if (!drop.disabled) drop.classList.add("dragging");
 });
 drop.addEventListener("dragover", (event) => { event.preventDefault(); });
 drop.addEventListener("dragleave", (event) => {
@@ -292,11 +401,11 @@ window.addEventListener("drop", (event) => {
   if (event.dataTransfer.types.includes("Files")) event.preventDefault();
 });
 
-setBusy(true);
+updateControls();
 refreshLibrary().catch(() => {
   state.revision = null;
   connection("offline", "Unavailable");
   $("library-mode").textContent = "Unavailable";
   $("document-list").replaceChildren(element("li", "empty-library", "Library could not be loaded."));
   showLibraryError("Could not connect to the library. Reload the page to retry.");
-}).finally(() => setBusy(false));
+}).finally(updateControls);

@@ -18,6 +18,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import Headers, UploadFile
 
 from model_answers import CORPUS, ContextLimitError, PolicyQA
+from indexing import IndexJobs, redis_client
 from web_library import (
     MAX_BODY_BYTES, MAX_FILE_BYTES, MAX_FILES, build_library, initial_library, validate_names,
 )
@@ -57,32 +58,43 @@ class LocalBoundary:
             await JSONResponse({"detail": "Cross-origin request rejected"}, status_code=403)(scope, receive, send)
             return
         if scope["method"] == "POST" and scope["path"] == "/api/library":
-            # Bound the entire multipart body before the multipart parser allocates storage.
-            length = headers.get("content-length")
-            if length and (not length.isdecimal() or int(length) > MAX_BODY_BYTES):
-                await JSONResponse({"detail": "Upload is too large"}, status_code=413)(scope, receive, send)
+            upload_slot = scope.get("state", {}).get("upload_slot")
+            if upload_slot is not None and not upload_slot.acquire(blocking=False):
+                await JSONResponse({"detail": "An upload is already being processed"}, status_code=409)(scope, receive, send)
                 return
-            body = bytearray()
-            while True:
-                message = await receive()
-                if message["type"] == "http.disconnect":
-                    return
-                body.extend(message.get("body", b""))
-                if len(body) > MAX_BODY_BYTES:
-                    await JSONResponse({"detail": "Upload is too large"}, status_code=413)(scope, receive, send)
-                    return
-                if not message.get("more_body", False):
-                    break
-            sent = False
-            async def replay():
-                nonlocal sent
-                if not sent:
-                    sent = True
-                    return {"type": "http.request", "body": bytes(body), "more_body": False}
-                return await receive()
-            await self.app(scope, replay, send)
+            try:
+                await self.bounded_upload(scope, receive, send, headers)
+            finally:
+                if upload_slot is not None:
+                    upload_slot.release()
             return
         await self.app(scope, receive, send)
+
+    async def bounded_upload(self, scope, receive, send, headers):
+        # Bound the entire multipart body before the multipart parser allocates storage.
+        length = headers.get("content-length")
+        if length and (not length.isdecimal() or int(length) > MAX_BODY_BYTES):
+            await JSONResponse({"detail": "Upload is too large"}, status_code=413)(scope, receive, send)
+            return
+        body = bytearray()
+        while True:
+            message = await receive()
+            if message["type"] == "http.disconnect":
+                return
+            body.extend(message.get("body", b""))
+            if len(body) > MAX_BODY_BYTES:
+                await JSONResponse({"detail": "Upload is too large"}, status_code=413)(scope, receive, send)
+                return
+            if not message.get("more_body", False):
+                break
+        sent = False
+        async def replay():
+            nonlocal sent
+            if not sent:
+                sent = True
+                return {"type": "http.request", "body": bytes(body), "more_body": False}
+            return await receive()
+        await self.app(scope, replay, send)
 
 
 class Question(BaseModel):
@@ -123,6 +135,7 @@ class LibraryDescription(BaseModel):
     documents: list[Document]
     revision: str
     demo: bool
+    job_id: str | None = None
 
 
 @asynccontextmanager
@@ -134,7 +147,14 @@ async def lifespan(app: FastAPI):
     qa = PolicyQA(passages)
     # A mutable holder lets requests observe one complete replacement at a time.
     library = {"current": initial_library(qa, passages, path.resolve() == CORPUS.resolve())}
-    yield {"qa": qa, "slot": Lock(), "library": library}
+    url = os.environ.get("POLICY_REDIS_URL")
+    jobs = IndexJobs(redis_client(url)) if url else None
+    try:
+        yield {"qa": qa, "slot": Lock(), "library": library, "jobs": jobs,
+               "upload_slot": Lock() if jobs else None}
+    finally:
+        if jobs is not None:
+            await run_in_threadpool(jobs.close)
 
 
 app = FastAPI(title="Policy Evidence Copilot", lifespan=lifespan)
@@ -176,14 +196,27 @@ def answer(payload: Question, request: Request):
         request.state.slot.release()
 
 
-@app.get("/api/library", response_model=LibraryDescription)
+@app.get("/api/library", response_model=LibraryDescription, response_model_exclude_none=True)
 def get_library(request: Request):
-    return request.state.library["current"].describe()
+    jobs = request.state.jobs
+    return jobs.describe(request.state.library) if jobs else request.state.library["current"].describe()
 
 
-@app.post("/api/library", response_model=LibraryDescription)
+@app.get("/api/jobs/{job_id}")
+def get_job(job_id: str, request: Request):
+    jobs = request.state.jobs
+    result = jobs.get(job_id) if jobs else None
+    if result is None:
+        raise HTTPException(404, "Job not found")
+    return result
+
+
+@app.post("/api/library", response_model=LibraryDescription, response_model_exclude_none=True,
+          responses={202: {"description": "Indexing queued"}, 409: {"description": "Upload already pending"}})
 async def replace_library(request: Request):
-    acquire_slot(request)
+    jobs = request.state.jobs
+    if jobs is None:
+        acquire_slot(request)
     try:
         if not request.headers.get("content-type", "").lower().startswith("multipart/form-data"):
             raise HTTPException(415, "Expected multipart form data")
@@ -198,6 +231,14 @@ async def replace_library(request: Request):
             validate_names(files)
         except ValueError as error:
             raise HTTPException(422, str(error)) from error
+        if jobs is not None:
+            try:
+                job = await run_in_threadpool(jobs.submit, files, request.state.library, request.state.qa)
+            except Exception as error:
+                raise HTTPException(503, "Indexing service unavailable") from error
+            if job is None:
+                raise HTTPException(409, "An upload is already being indexed")
+            return JSONResponse({"job_id": job, "status": "queued"}, status_code=202)
         try:
             candidate = await run_in_threadpool(build_library, request.state.qa, files)
         except (ValueError, OSError) as error:
@@ -208,7 +249,8 @@ async def replace_library(request: Request):
         request.state.library["current"] = candidate
         return candidate.describe()
     finally:
-        request.state.slot.release()
+        if jobs is None:
+            request.state.slot.release()
 
 
 @app.post("/api/ask", response_model=WebAnswer)

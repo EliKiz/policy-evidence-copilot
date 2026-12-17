@@ -1,4 +1,14 @@
 services:
+  redis:
+    image: redis:7.4-alpine
+    command: ["redis-server", "--bind", "0.0.0.0", "--save", "", "--appendonly", "no", "--dir", "/tmp"]
+    tmpfs:
+      - /data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
   qdrant:
     image: qdrant/qdrant:v1.14.1
     environment:
@@ -7,7 +17,10 @@ services:
       - /qdrant/storage
   api:
     depends_on:
-      - qdrant
+      qdrant:
+        condition: service_started
+      redis:
+        condition: service_healthy
     build: .
     ports:
       - "127.0.0.1:8000:8000"
@@ -16,8 +29,28 @@ services:
       - corpus:/app/.rag-cache
     environment:
       POLICY_SEARCH: qdrant
+      POLICY_REDIS_URL: redis://redis:6379/0
       POLICY_SAVE_LIBRARY: "${POLICY_SAVE_LIBRARY:-0}"
       POLICY_CORPUS: ${POLICY_CORPUS:-data/retrieval_v1/corpus.json}
+  worker:
+    build: .
+    command: ["python", "indexing.py"]
+    tmpfs:
+      - /tmp
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os; from indexing import redis_client; client = redis_client(os.environ['POLICY_REDIS_URL']); client.ping(); client.close()"]
+      interval: 10s
+      timeout: 10s
+      retries: 5
+      start_period: 10s
+    depends_on:
+      redis:
+        condition: service_healthy
+    volumes:
+      - models:/home/rag/models
+    environment:
+      POLICY_REDIS_URL: redis://redis:6379/0
+      HF_HUB_OFFLINE: "1"
 
 volumes:
   models:

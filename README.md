@@ -19,7 +19,7 @@ Qwen in float32 (about 6 GB of weights alone), both retrieval models and
 runtime overhead. Inference uses CPU. CI exercises Linux x86-64.
 
 Compose publishes the unauthenticated API on `127.0.0.1:8000` and waits
-for `/health`. Use `docker compose logs -f api` to follow startup.
+for `/health`. Use `docker compose logs -f api worker` to follow startup.
 Run `docker compose down` to stop. Two named volumes survive this command.
 The `models` volume caches downloads and `corpus` stores the embedding index
 and any ingested document text. Adding `--volumes` deletes both, including
@@ -32,8 +32,11 @@ suggested question or enter your own, then ask. The answer includes source
 quotes and the candidate rankings before and after reranking.
 
 Use the document library to upload UTF-8 text, Markdown or text-based PDF
-files. An upload replaces the workspace library for the current server
-process. Parsing uses temporary files that are removed after indexing.
+files. Compose queues indexing in a separate worker. You can keep asking
+questions about the current library while the new one is indexing. The new
+library replaces it only after indexing succeeds. A failed or timed-out job
+leaves the previous library available. Parsing uses temporary files that are
+removed after indexing.
 By default, uploaded vectors and passages are held in memory only. Restarting the API
 restores the startup corpus, which can be configured with `POLICY_CORPUS`.
 The existing
@@ -47,7 +50,36 @@ upload. When running Uvicorn directly, install `requirements-pdf.txt` to
 enable PDF uploads.
 
 The Compose CI job exercises the workspace in Chromium at desktop and mobile
-sizes and uploads screenshots as the `workspace-screenshots` artifact.
+sizes, checks queued and failed uploads and the successful replacement, and
+uploads screenshots as the `workspace-screenshots` artifact.
+
+### Indexing jobs
+
+In Compose, the API and worker communicate through a private Redis service.
+Redis has no published port or disk persistence. It temporarily holds uploaded
+file contents and indexing results in memory. The worker uses a temporary
+memory filesystem for parsing and loads the embedding model offline from the
+shared cache populated by the API. The API validates results and
+publishes the new revision after success. Job data is removed after completion
+or expires; stopping Redis discards queued work. The worker shares the model
+cache with the API and loads the embedding model for each job. It does not
+load the answer model. The default job deadline is 600 seconds, including
+queue time. To change it, set `POLICY_INDEX_TIMEOUT_SECONDS` in both the API
+and worker environments in `compose.yaml` to a value from 1 to 1800.
+
+`POST /api/library` accepts multipart `files` and returns HTTP 202 with a
+`job_id` and `status: "queued"`. Poll `GET /api/jobs/{job_id}` for `queued`,
+`indexing`, `ready` or `failed`. A ready response includes the new `library`.
+A failed response includes a `detail` message. `GET /api/library` includes
+`job_id` while a job is pending. Use the current library's `revision` when
+calling `POST /api/ask`. Jobs and their status belong to the running API
+process and do not survive an API restart.
+
+For native Uvicorn runs, leaving `POLICY_REDIS_URL` unset keeps uploads
+synchronous. To use jobs natively, start Redis on a private interface, set
+the same `POLICY_REDIS_URL` in the API and worker environments, and run
+`python indexing.py` alongside the API. Keep Redis private and use only
+synthetic files.
 
 ### Keep the web library across restarts
 
@@ -105,7 +137,8 @@ faster and found a relevant passage for every answerable held-out query.
 HNSW at ef=256 found one for only two of those 16 queries.
 
 Compose uses a private Qdrant service for exact cosine search. Only vectors
-and numeric IDs go to the database. Source text stays in the API process.
+and numeric IDs go to Qdrant. The indexing worker receives uploaded documents
+through Redis as described above.
 The database uses temporary storage. Restart the API after restarting
 Qdrant to replay the vectors from the local cache. Changing the corpus
 selects a separate collection. Stop the stack to discard old collections.
