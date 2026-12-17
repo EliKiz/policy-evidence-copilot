@@ -10,10 +10,11 @@ from tempfile import TemporaryDirectory
 from threading import Lock
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, call, patch
 
 from indexing import (
-    IndexJobs, QUEUE, index_files, key, pack_files, unpack_files, validate_result,
+    IndexJobs, QUEUE, WRITE, index_files, key, pack_files, process_job, unpack_files,
+    validate_result, worker,
 )
 from tests.test_web import Encoder, fake_qa
 
@@ -61,6 +62,20 @@ class FakeRedis:
 
     def execute(self):
         return []
+
+    def eval(self, script, numkeys, lease, status_key, result_key, status, result, ttl):
+        assert script == WRITE and numkeys == 3
+        job = lease.removesuffix(":lease")
+        assert lease == job + ":lease"
+        assert status_key == job + ":status" and result_key == job + ":result"
+        assert isinstance(ttl, int) and ttl > 0
+        with self.lock:
+            if lease not in self.data:
+                return 0
+            self.data[status_key] = status.encode()
+            if result:
+                self.data[result_key] = result
+            return 1
 
     def close(self):
         pass
@@ -117,6 +132,86 @@ class IndexValidationTests(unittest.TestCase):
         self.assertIsNone(redis.get(key(job, "lease")))
 
 
+class WorkerTests(unittest.TestCase):
+    job = "a" * 32
+    url = "redis://test"
+
+    def setUp(self):
+        self.redis = FakeRedis()
+        self.client = self.enterContext(patch("indexing.redis_client", return_value=self.redis))
+        self.encoder = self.enterContext(patch("indexing.MiniLMEncoder", side_effect=Encoder))
+
+    def seed(self, payload=None, lease=True):
+        if lease:
+            self.redis.set(key(self.job, "lease"), "1")
+        if payload is not None:
+            self.redis.set(key(self.job, "payload"), payload)
+
+    def test_success_writes_validated_result(self):
+        files = [("guide.md", b"The library opens at noon.")]
+        self.seed(pack_files(files))
+        process_job(self.url, self.job, 45)
+        self.client.assert_called_once_with(self.url)
+        self.encoder.assert_called_once_with()
+        self.assertEqual(self.redis.get(key(self.job, "status")), b"finished")
+        passages, vectors = validate_result(self.redis.get(key(self.job, "result")),
+                                            ["guide.md"], Encoder())
+        self.assertEqual(passages[0]["text"], "The library opens at noon.")
+        self.assertEqual(len(vectors), 1)
+
+    def test_missing_payload_or_lease_never_loads_encoder(self):
+        self.seed()
+        process_job(self.url, self.job, 45)
+        self.assertIsNone(self.redis.get(key(self.job, "status")))
+        self.redis.delete(key(self.job, "lease"))
+        self.seed(pack_files([("guide.md", b"private")]), lease=False)
+        process_job(self.url, self.job, 45)
+        self.assertIsNone(self.redis.get(key(self.job, "status")))
+        self.assertIsNone(self.redis.get(key(self.job, "result")))
+        self.encoder.assert_not_called()
+
+    def test_invalid_payload_reports_failure_without_content(self):
+        self.seed(b"private invalid JSON")
+        process_job(self.url, self.job, 45)
+        self.assertEqual(self.redis.get(key(self.job, "status")), b"failed")
+        self.assertIsNone(self.redis.get(key(self.job, "result")))
+        self.encoder.assert_not_called()
+
+    def test_worker_terminates_and_kills_timed_out_child(self):
+        self.seed()
+        self.redis.blpop = MagicMock(side_effect=[(QUEUE.encode(), self.job.encode()), KeyboardInterrupt()])
+        self.redis.exists = lambda name: self.redis.get(name) is not None
+        child = MagicMock()
+        child.is_alive.side_effect = [True, True]
+        with patch.dict(os.environ, POLICY_REDIS_URL=self.url, POLICY_INDEX_TIMEOUT_SECONDS="5"), \
+             patch("indexing.multiprocessing.get_context") as context:
+            context.return_value.Process.return_value = child
+            with self.assertRaises(KeyboardInterrupt):
+                worker()
+        context.assert_called_once_with("spawn")
+        context.return_value.Process.assert_called_once_with(target=process_job, args=(self.url, self.job, 35))
+        child.start.assert_called_once_with()
+        child.terminate.assert_called_once_with()
+        child.kill.assert_called_once_with()
+        self.assertEqual(child.join.call_args_list, [call(5), call(2), call()])
+        self.assertEqual(self.redis.get(key(self.job, "status")), b"failed")
+
+    def test_worker_reports_nonzero_child_exit(self):
+        self.seed()
+        self.redis.blpop = MagicMock(side_effect=[(QUEUE.encode(), self.job.encode()), KeyboardInterrupt()])
+        self.redis.exists = lambda name: self.redis.get(name) is not None
+        child = MagicMock()
+        child.is_alive.return_value = False
+        child.exitcode = 3
+        with patch.dict(os.environ, POLICY_REDIS_URL=self.url, POLICY_INDEX_TIMEOUT_SECONDS="5"), \
+             patch("indexing.multiprocessing.get_context") as context:
+            context.return_value.Process.return_value = child
+            with self.assertRaises(KeyboardInterrupt):
+                worker()
+        child.terminate.assert_not_called()
+        self.assertEqual(self.redis.get(key(self.job, "status")), b"failed")
+
+
 @unittest.skipUnless(HAS_API, "Install requirements-api-test.txt")
 class AsyncIndexTests(unittest.TestCase):
     def setUp(self):
@@ -166,7 +261,7 @@ class AsyncIndexTests(unittest.TestCase):
         self.assertNotEqual(current["revision"], initial["revision"])
         self.assertEqual(self.client.post("/api/ask", json={
             "question": "library?", "revision": initial["revision"]}).status_code, 409)
-        self.assertIsNone(self.redis.get(key(job, "payload")))
+        wait_for(lambda: self.redis.get(key(job, "payload")) is None)
 
     def test_failure_timeout_and_invalid_result_preserve_library(self):
         initial = self.client.get("/api/library").json()

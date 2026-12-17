@@ -38,7 +38,11 @@ services:
     tmpfs:
       - /tmp
     healthcheck:
-      disable: true
+      test: ["CMD", "python", "-c", "import os; from indexing import redis_client; client = redis_client(os.environ['POLICY_REDIS_URL']); client.ping(); client.close()"]
+      interval: 10s
+      timeout: 10s
+      retries: 5
+      start_period: 10s
     depends_on:
       redis:
         condition: service_healthy
