@@ -54,7 +54,7 @@ class WebTests(unittest.TestCase):
         corpus = root / "corpus.json"
         self.passages = [{"id": "sample#1", "text": "The library opens at noon."}]
         corpus.write_text(json.dumps({"passages": self.passages}), encoding="utf-8")
-        self.enterContext(patch.dict(os.environ, POLICY_CORPUS=str(corpus)))
+        self.enterContext(patch.dict(os.environ, POLICY_CORPUS=str(corpus), POLICY_SAVE_LIBRARY="0"))
         self.factory = self.enterContext(patch("api.PolicyQA", side_effect=fake_qa))
         self.client = self.enterContext(TestClient(app, base_url="http://localhost", raise_server_exceptions=False))
 
@@ -66,6 +66,51 @@ class WebTests(unittest.TestCase):
 
     def ask(self, revision, question="When does the library open?"):
         return self.client.post("/api/ask", json={"question": question, "revision": revision})
+
+    def test_restart_restores_only_opted_in_workspace_and_rebuilds_search(self):
+        from contextlib import chdir
+        with TemporaryDirectory() as directory, chdir(directory):
+            path = Path(".rag-cache/workspace-v1.json")
+            files = [("z guide.md", b"The library opens at nine."), ("a.txt", b"Open daily.")]
+            self.assertEqual(self.upload(files).status_code, 200)
+            self.assertFalse(path.exists())
+            with patch.dict(os.environ, POLICY_SAVE_LIBRARY="1"):
+                saved = self.upload(files).json()
+                with TestClient(app) as restarted:
+                    current = restarted.get("/api/library").json()
+                    self.assertEqual(current["documents"], saved["documents"])
+                    self.assertNotEqual(current["revision"], saved["revision"])
+                    result = restarted.post("/api/ask", json={
+                        "question": "library?", "revision": current["revision"]
+                    }).json()
+                    self.assertEqual(result["before"][0], {
+                        "source": "z%20guide.md#L1-C0", "quote": "The library opens at nine."
+                    })
+            with TestClient(app) as ephemeral:
+                self.assertEqual(ephemeral.get("/api/library").json()["documents"][0]["name"], "sample")
+
+    def test_snapshot_write_failure_preserves_both_versions(self):
+        from contextlib import chdir
+        with TemporaryDirectory() as directory, chdir(directory), patch.dict(os.environ, POLICY_SAVE_LIBRARY="1"):
+            current = self.upload([("original.md", b"Original")]).json()
+            path = Path(".rag-cache/workspace-v1.json")
+            previous = path.read_bytes()
+            with patch.object(Path, "replace", side_effect=OSError("disk full")):
+                result = self.upload([("new.md", b"New")])
+            self.assertEqual(result.status_code, 500)
+            self.assertEqual(self.library(), current)
+            self.assertEqual(path.read_bytes(), previous)
+            self.assertEqual(list(path.parent.iterdir()), [path])
+
+    def test_damaged_snapshot_blocks_startup_without_overwrite(self):
+        from contextlib import chdir
+        with TemporaryDirectory() as directory, chdir(directory), patch.dict(os.environ, POLICY_SAVE_LIBRARY="1"):
+            path = Path(".rag-cache/workspace-v1.json")
+            path.parent.mkdir()
+            path.write_text('{"version":1,"passages":[]}')
+            with self.assertRaisesRegex(ValueError, "snapshot"), TestClient(app):
+                self.fail("Invalid snapshot accepted")
+            self.assertTrue(path.exists())
 
     def test_initial_and_custom_corpora_and_stale_revision(self):
         initial = self.library()
