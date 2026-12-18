@@ -11,9 +11,15 @@ from model_answers import MODEL_ID, REVISION, PolicyQA
 def evaluate_answers(labels, qa):
     rows = []
     for case in labels["queries"]:
-        result = qa.answer(case["question"])
+        result = qa.answer(case["question"], include_rankings=True, diagnose_rejections=True)
         cited = {item["source"] for item in result["citations"]}
         relevant = set(case["relevant_ids"])
+        if "rejection" in result:
+            trace = result["rejection"]
+            selected = {item["source"] for item in trace["selected"]}
+            trace["missing_from_top_five"] = sorted(relevant.difference(result["reranked_top_five"]))
+            trace["missing_from_selection"] = sorted(relevant - selected)
+            trace["extra_in_selection"] = sorted(selected - relevant)
         rows.append({
             **case, **result,
             "citations_match_labels": result["status"] == "answered" and bool(cited) and cited <= relevant,

@@ -28,6 +28,7 @@ class CitedAnswerTests(unittest.TestCase):
         result = answer_from_evidence("What does admission cost?", self.hits, self.model)
         self.assertEqual((result["status"], result["citations"]), ("rejected", []))
         self.assertNotIn("$25", result["answer"])
+        self.assertNotIn("rejection", result)
         self.assertEqual(result["reason"], "support_check_rejected")
         statements = self.model.complete.call_args.args[1]["statements"]
         self.assertEqual(statements, [{"statement": self.hits[0].text, "passage": self.hits[0].text}])
@@ -137,3 +138,35 @@ class CitedAnswerTests(unittest.TestCase):
         self.assertEqual(report["answered_with_relevant_citations"], 2)
         self.assertEqual(report["answered_with_all_and_only_relevant_citations"], 1)
         self.assertEqual([row["citations_match_all_labels"] for row in report["queries"]], [False, True, False])
+
+    def test_rejection_diagnostics_separate_retrieval_and_selection_from_verification(self):
+        qa = PolicyQA.__new__(PolicyQA)
+        qa.search, qa.reranker, qa.model = Mock(), Mock(), self.model
+        qa.search.search.return_value = [
+            Hit("hours", "Open at noon. Closed Sundays.", 0.9),
+            Hit("price", "Tickets cost five dollars.", 0.8),
+        ]
+        qa.reranker.score.return_value = [1, 2]
+        self.model.complete.side_effect = ["[2, 2]", "NO", "NO"]
+        labels = {"version": "test", "split": "development", "queries": [
+            {"question": "What are the fees?", "relevant_ids": ["price", "discount"]},
+        ]}
+        row = evaluate_answers(labels, qa)["queries"][0]
+        self.assertEqual(row["citations"], [])
+        self.assertEqual(row["dense_top_five"], ["hours", "price"])
+        self.assertEqual(row["reranked_top_five"], ["price", "hours"])
+        self.assertEqual(row["rejection"], {
+            "selected": [{"source": "hours", "sentence": "Open at noon."}],
+            "full_passages_rechecked": True,
+            "missing_from_top_five": ["discount"],
+            "missing_from_selection": ["discount", "price"],
+            "extra_in_selection": ["hours"],
+        })
+        self.assertEqual(self.model.complete.call_count, 3)
+
+    def test_single_sentence_rejection_has_no_recheck(self):
+        self.model.complete.side_effect = ["[1]", "NO"]
+        result = answer_from_evidence("When?", self.hits, self.model, diagnose_rejections=True)
+        self.assertFalse(result["rejection"]["full_passages_rechecked"])
+        self.assertEqual(result["citations"], [])
+        self.assertEqual(self.model.complete.call_count, 2)
