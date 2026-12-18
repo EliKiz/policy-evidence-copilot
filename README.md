@@ -272,6 +272,15 @@ CI publishes `riverglass-answer-report` and `riverglass-answer-report-held-out`
 separately. The development thresholds remain in force. Held-out scores are
 reported for inspection without tuning a threshold on those questions.
 
+To investigate a rejected answer, compare the dense and reranked top five
+in the evaluation JSON. The `rejection` field shows selected sentences and
+whether verification also failed on the full cited passages. Compare
+`missing_from_top_five` with `missing_from_selection` to locate lost sources.
+`extra_in_selection` flags unlabeled sources. Inspect the actual text before
+attributing a rejection to the verifier. A correct source ID can still point
+to an incomplete sentence. These diagnostics are for the synthetic evaluation
+only. Rejected answers in the API keep their citations empty.
+
 ### Ask about local files
 
 After installing the dependencies above, try this synthetic example from

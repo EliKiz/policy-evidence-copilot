@@ -65,7 +65,7 @@ def withheld(reason):
     }
 
 
-def answer_from_evidence(question, hits, model):
+def answer_from_evidence(question, hits, model, *, diagnose_rejections=False):
     if not hits or not question.strip():
         return withheld("no_evidence")
     excerpts = []
@@ -97,12 +97,22 @@ def answer_from_evidence(question, hits, model):
 
     verdict = check(statements)
     # A selected sentence can omit a condition from the same short passage.
-    if verdict == "NO" and any(item["statement"] != item["passage"] for item in statements):
+    retried = verdict == "NO" and any(item["statement"] != item["passage"] for item in statements)
+    if retried:
         complete = [{"statement": item["quote"], "passage": item["quote"]} for item in sources.values()]
         verdict = check(complete)
         rendered = [f"{item['quote']} [{item['source']}]" for item in sources.values()]
     if verdict == "NO":
-        return withheld("support_check_rejected")
+        result = withheld("support_check_rejected")
+        if diagnose_rejections:
+            result["rejection"] = {
+                "selected": [
+                    {"source": excerpts[i - 1][0].source, "sentence": excerpts[i - 1][1]}
+                    for i in dict.fromkeys(selected)
+                ],
+                "full_passages_rechecked": retried,
+            }
+        return result
     if verdict != "YES":
         return withheld("invalid_model_output")
     return {"status": "answered", "answer": "\n".join(rendered), "citations": list(sources.values())}
@@ -134,10 +144,10 @@ class PolicyQA:
         other.model = self.model
         return other
 
-    def answer(self, question, *, include_rankings=False, include_evidence=False):
+    def answer(self, question, *, include_rankings=False, include_evidence=False, diagnose_rejections=False):
         candidates = self.search.search(question, k=20)
         evidence = rerank_hits(question, candidates, self.reranker)[:5]
-        result = answer_from_evidence(question, evidence, self.model)
+        result = answer_from_evidence(question, evidence, self.model, diagnose_rejections=diagnose_rejections)
         if include_rankings:
             result["dense_top_five"] = [hit.source for hit in candidates[:5]]
             result["reranked_top_five"] = [hit.source for hit in evidence]
