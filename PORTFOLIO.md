@@ -22,7 +22,7 @@ The local pipeline ingests text, Markdown, and PDF files. It retrieves
 passages using embeddings, reranks the shortlist, and produces extractive
 answers with citations or an explicit abstention. The [evaluation report](README.md#held-out-retrieval-questions)
 covers lexical, dense, and reranked retrieval on separate development and
-held-out questions. Answer quality is measured on development questions.
+held-out questions. Citation coverage and refusals are reported separately for both splits.
 
 ## Workflow
 

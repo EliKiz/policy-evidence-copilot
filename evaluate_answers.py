@@ -1,4 +1,4 @@
-"""Run the complete answer pipeline on every Riverglass development query."""
+"""Run the complete answer pipeline on one Riverglass question split."""
 
 import argparse
 import json
@@ -16,7 +16,8 @@ def evaluate_answers(labels, qa):
         relevant = set(case["relevant_ids"])
         rows.append({
             **case, **result,
-            "citations_match_labels": bool(cited) and cited <= relevant,
+            "citations_match_labels": result["status"] == "answered" and bool(cited) and cited <= relevant,
+            "citations_match_all_labels": result["status"] == "answered" and bool(cited) and cited == relevant,
         })
     positive = [row for row in rows if row["relevant_ids"]]
     negative = [row for row in rows if not row["relevant_ids"]]
@@ -24,6 +25,7 @@ def evaluate_answers(labels, qa):
         "model": {"id": MODEL_ID, "revision": REVISION}, "dataset": labels["version"], "split": labels["split"],
         "answerable": len(positive), "answered": sum(row["status"] == "answered" for row in positive),
         "answered_with_relevant_citations": sum(row["citations_match_labels"] for row in positive),
+        "answered_with_all_and_only_relevant_citations": sum(row["citations_match_all_labels"] for row in positive),
         "unanswerable": len(negative), "correct_abstentions": sum(row["status"] == "abstained" for row in negative),
         "support_check_rejected_answerable": sum(row.get("reason") == "support_check_rejected" for row in positive),
         "support_check_rejected_unanswerable": sum(row.get("reason") == "support_check_rejected" for row in negative),
@@ -34,13 +36,18 @@ def evaluate_answers(labels, qa):
     }
 
 
-if __name__ == "__main__":
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path)
-    args = parser.parse_args()
-    corpus, labels = load_dataset()
+    parser.add_argument("--split", choices=("development", "held-out"), default="development")
+    args = parser.parse_args(argv)
+    corpus, labels = load_dataset(split=args.split)
     report = evaluate_answers(labels, PolicyQA(corpus["passages"]))
     output = json.dumps(report, indent=2)
     if args.output:
         args.output.write_text(output + "\n", encoding="utf-8")
     print(output)
+
+
+if __name__ == "__main__":
+    main()
