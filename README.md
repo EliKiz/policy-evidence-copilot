@@ -261,6 +261,17 @@ IDs. The evaluation counts answers on unanswerable questions and reports
 correct refusals separately from malformed output. It distinguishes direct model refusals from drafts rejected during verification. A match to a labeled source
 does not establish that every generated claim is correct.
 
+Run `python evaluate_answers.py --split held-out --output .rag-cache/held-out.json`
+for the 20 separate questions on the same corpus. The default is development.
+For a question with two labeled sources, citing only one can pass
+`citations_match_labels`. The stricter `citations_match_all_labels` requires
+an answer citing both sources and no others. Neither measure checks whether
+the quoted text fully answers the question.
+
+CI publishes `riverglass-answer-report` and `riverglass-answer-report-held-out`
+separately. The development thresholds remain in force. Held-out scores are
+reported for inspection without tuning a threshold on those questions.
+
 ### Ask about local files
 
 After installing the dependencies above, try this synthetic example from
@@ -377,7 +388,7 @@ The [20 additional synthetic questions](data/retrieval_v1/held_out.json) were
 written after the ranking pipeline was fixed. They use the same 30 passages
 and include three multi-source cases and four questions without evidence.
 This measures retrieval on unseen questions over a familiar corpus.
-The answer model evaluation uses the original development set.
+The [answer evaluation](#ask-a-question-with-citations) uses the same two splits.
 
 The [December 14 CPU run](https://github.com/EliKiz/policy-evidence-copilot/actions/runs/49213051874)
 scored the 16 answerable held-out questions and timed all 20. Each method

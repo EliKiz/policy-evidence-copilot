@@ -1,8 +1,9 @@
+import json
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from copilot import Hit
-from evaluate_answers import evaluate_answers
+from evaluate_answers import evaluate_answers, main
 from model_answers import CHECK, SELECT, PolicyQA, answer_from_evidence
 
 
@@ -109,3 +110,30 @@ class CitedAnswerTests(unittest.TestCase):
         self.assertEqual(report["model_reported_unknown_unanswerable"], 1)
         self.assertEqual(report["support_check_rejected_answerable"], 1)
         self.assertEqual(report["unverified_outputs"], 1)
+
+    def test_cli_selects_the_expected_questions_without_loading_models(self):
+        for args, split, count, prefix in [
+            ([], "development", 21, "q"), (["--split", "held-out"], "held-out", 20, "h"),
+        ]:
+            with self.subTest(split=split), patch("evaluate_answers.PolicyQA") as qa, patch("builtins.print") as output:
+                qa.return_value.answer.return_value = {"status": "abstained", "citations": []}
+                main(args)
+                report = json.loads(output.call_args.args[0])
+                self.assertEqual(report["split"], split)
+                self.assertEqual(len(report["queries"]), count)
+                self.assertTrue(all(row["id"].startswith(prefix) for row in report["queries"]))
+                self.assertEqual(qa.return_value.answer.call_count, count)
+
+    def test_partial_citations_do_not_count_as_complete_coverage(self):
+        labels = {"version": "test", "split": "held-out", "queries": [
+            {"question": "Both?", "relevant_ids": ["a", "b"]} for _ in range(3)
+        ]}
+        qa = Mock()
+        qa.answer.side_effect = [
+            {"status": "answered", "citations": [{"source": source} for source in sources]}
+            for sources in (["a", "a"], ["b", "a"], ["a", "b", "c"])
+        ]
+        report = evaluate_answers(labels, qa)
+        self.assertEqual(report["answered_with_relevant_citations"], 2)
+        self.assertEqual(report["answered_with_all_and_only_relevant_citations"], 1)
+        self.assertEqual([row["citations_match_all_labels"] for row in report["queries"]], [False, True, False])
