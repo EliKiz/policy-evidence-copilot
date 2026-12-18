@@ -570,3 +570,22 @@ push to this repository or merge: only people with write access can.
 
 Run the reviewer's tests with the rest of the suite:
 `python3 -m unittest discover -s tests -v`.
+
+## Compare Qwen sizes on CPU
+
+Run the Qwen CPU comparison workflow or use its Linux installation steps
+and run `python benchmark_qwen.py`. The script downloads the pinned
+[1.5B](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF) and
+[7B](https://huggingface.co/Qwen/Qwen2.5-7B-Instruct-GGUF) Q4_K_M weights.
+Both models receive the same five reranked passages per question, with an
+input digest in each report. The 21 development and 20 held-out questions
+are reported separately in `.rag-cache/qwen-*.json`.
+
+Each model runs in a fresh process on the same machine with three CPU
+threads, greedy decoding and one untimed warm-up. Latency includes sentence
+selection, verification and any full-passage retry. It excludes loading and
+shared retrieval. Peak RSS covers the entire answer process, including load
+and warm-up. Exact source matches require all and only the labeled sources.
+Inspect the returned sentences for missing facts even on a match. A single
+pass gives descriptive timings. Quantized results are separate from the
+default float32 API evaluation.
