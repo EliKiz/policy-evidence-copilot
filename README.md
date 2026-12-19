@@ -589,3 +589,36 @@ and warm-up. Exact source matches require all and only the labeled sources.
 Inspect the returned sentences for missing facts even on a match. A single
 pass gives descriptive timings. Quantized results are separate from the
 default float32 API evaluation.
+
+### Where model size changed the outcome
+
+In the [three-thread Xeon 8573C run](https://github.com/EliKiz/policy-evidence-copilot/actions/runs/50255179058),
+7B returned the exact source set on 10 of 16 answerable held-out questions,
+compared with 5 for 1.5B. The paired results show which model matched all
+and only the expected sources. A refusal on an answerable question counts
+as a miss. Questions without evidence are scored separately.
+
+| Answerable questions | Both exact | Only 1.5B | Only 7B | Neither |
+|---|---:|---:|---:|---:|
+| Development (16) | 3 | 1 | 6 | 6 |
+| Held-out (16) | 4 | 1 | 6 | 5 |
+
+On the [held-out questions](data/retrieval_v1/held_out.json), only 7B
+matched on `h03`, `h05`, `h09`, `h12`, `h13` and `h14`. For example, on
+`h05` both answers covered the renewal order and destruction of the expired
+card. The smaller model also included instructions for unrelated scenarios
+such as theft. On `h04` only 1.5B answered with the relevant policy for a
+pending merchant hold. The 7B verifier rejected its draft. Both models
+declined all four held-out and all five development questions without
+evidence. These counts measure source selection, not factual completeness.
+
+| Model | Mean across 41 questions | Median | P95 | Peak RSS |
+|---|---:|---:|---:|---:|
+| 1.5B | 15.65 s | 13.77 s | 23.89 s | 1.91 GiB |
+| 7B | 32.97 s | 35.04 s | 49.15 s | 7.64 GiB |
+
+Run `python compare_qwen_reports.py` after the benchmark, or pass the
+directory containing both extracted JSON reports as the first argument.
+The command checks the shared input digest, pinned models and question
+labels before pairing cases by split and ID. Each outcome lists 1.5B first,
+then 7B. A mismatch means an answer cited a different source set.
