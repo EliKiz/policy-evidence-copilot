@@ -291,6 +291,28 @@ attributing a rejection to the verifier. A correct source ID can still point
 to an incomplete sentence. These diagnostics are for the synthetic evaluation
 only. Rejected answers in the API keep their citations empty.
 
+### Audit sentence coverage
+
+Run `python sentence_coverage.py answer-report.json` on either split from
+`evaluate_answers.py`. This offline check scores the text shown to the user.
+For example, citing the card policy in `q04` and explaining only how to
+lock the card misses the sentence about restoring purchases. The full quote
+in citation metadata cannot fill that gap.
+
+The [sentence labels](data/required_sentences_v1.json) specify mandatory
+excerpts by question and source. Each distinct sentence counts once per
+source and question. A withheld answer gets zero coverage on an answerable
+question. Questions without evidence stay in the separate refusal metrics.
+Additional sentences are listed for review and do not cancel coverage.
+Exact extractive matches cannot establish semantic correctness.
+
+A retrospective audit of [the FP32 run](https://github.com/EliKiz/policy-evidence-copilot/actions/runs/50573717232)
+found 18 of 23 required sentences on development questions and 16 of 21 on
+previously inspected held-out questions. All 13 development answers and 12
+held-out answers included their required sentences. Seven answerable cases
+were withheld. The extra citation in `q09` still fails the exact source check.
+The labels were written after inspecting these results.
+
 ### Ask about local files
 
 After installing the dependencies above, try this synthetic example from
