@@ -67,9 +67,6 @@ jobs:
       - name: Run the document-to-answer demo
         if: matrix.split == 'development'
         run: python demo.py
-      - name: Compare development prompt variants
-        if: matrix.split == 'development'
-        run: python prompt_probe.py
       - name: Check API citations and refusals with local models
         if: matrix.split == 'development'
         env:

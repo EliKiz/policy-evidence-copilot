@@ -171,17 +171,17 @@ class CitedAnswerTests(unittest.TestCase):
         self.assertEqual(result["citations"], [])
         self.assertEqual(self.model.complete.call_count, 2)
 
-    def test_recheck_sends_one_complete_passage_once_and_fails_closed(self):
+    def test_second_opinion_sends_one_passage_and_fails_closed(self):
         hit = Hit("doc#1", "Open Tuesday. Closed Wednesday.", 0.9)
         for verdict, status in [("NO", "rejected"), ("YES or NO", "unverified")]:
             with self.subTest(verdict=verdict):
-                self.model.complete.side_effect = ["[1,2]", "NO", verdict]
-                result = answer_from_evidence("What time on Tuesday?", [hit], self.model)
+                self.model.complete.side_effect = ["[1,2]", "NO", "NO", verdict]
+                result = answer_from_evidence("What time on Tuesday?", [hit], self.model, dense_first=hit.source)
                 self.assertEqual(result["status"], status)
                 self.assertEqual(result["citations"], [])
                 self.assertNotIn(hit.text, result["answer"])
                 self.model.complete.assert_called_with(
-                    CHECK_PASSAGE, {"question": "What time on Tuesday?", "passage": hit.text}, 6
+                    CHECK_PASSAGE, {"context": hit.text, "question": "What time on Tuesday?"}, 6
                 )
 
     def test_multi_source_recheck_keeps_joint_verification(self):
@@ -193,3 +193,24 @@ class CitedAnswerTests(unittest.TestCase):
         self.assertEqual(instruction, CHECK)
         self.assertEqual([item["statement"] for item in data["statements"]], [h.text for h in hits])
         self.assertEqual(len(result["citations"]), 2)
+
+    def test_consensus_can_recover_the_full_quote_only(self):
+        hit = Hit("a", "Available at reception. Bring your ID.", 1)
+        self.model.complete.side_effect = ["[1]", "NO", "NO", "YES"]
+        result = answer_from_evidence("Where can I collect it?", [hit], self.model, dense_first="a")
+        self.assertEqual(result["answer"], hit.text + " [a]")
+        self.assertEqual(result["citations"], [{"source": "a", "quote": hit.text}])
+
+    def test_no_extra_opinion_for_disagreement_compound_or_invalid_verdict(self):
+        hits = [Hit("a", "Starts at noon. Ends at two.", 1), Hit("b", "Come early. Bring ID.", 0)]
+        for question, first, selection, verdict in [
+            ("When and where is the meeting?", "a", "[1]", "NO"),
+            ("When? Where?", "a", "[1]", "NO"),
+            ("When?", "b", "[1]", "NO"),
+            ("When?", "a", "[3]", "NO"),
+            ("When?", "a", "[1]", "Maybe"),
+        ]:
+            with self.subTest(question=question, first=first, selection=selection, verdict=verdict):
+                self.model.complete.side_effect = [selection, "NO", verdict]
+                result = answer_from_evidence(question, hits, self.model, dense_first=first)
+                self.assertEqual(result["citations"], [])
