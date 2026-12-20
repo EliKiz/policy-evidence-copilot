@@ -251,7 +251,11 @@ reads the first five. It constructs an extractive answer by selecting sentence I
 The application copies those sentences and appends stable passage IDs.
 The JSON includes the full source text so a reader can check the context.
 Qwen checks the complete selection for sufficiency. If a selected sentence
-omits context, it can check the full text of the same cited passages once. It can
+omits context, it can check the full text of the same cited passages once.
+For a single source, the second check sees the passage once and asks whether
+it directly answers every part of the question. It accepts equivalent wording
+and explicit prohibitions. Multiple sources are still checked together. The
+model must return YES before the application shows a full passage. It can
 still misjudge relevance or omit details. If the selector finds no answer or the verifier rejects a selection, the user sees an explicit insufficient-evidence message. The report distinguishes these outcomes as `abstained` and `rejected`.
 Malformed citations or an unreadable verdict produce an unverified response.
 

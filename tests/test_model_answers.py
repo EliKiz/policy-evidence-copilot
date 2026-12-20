@@ -4,7 +4,7 @@ from unittest.mock import Mock, patch
 
 from copilot import Hit
 from evaluate_answers import evaluate_answers, main
-from model_answers import CHECK, SELECT, PolicyQA, answer_from_evidence
+from model_answers import CHECK, CHECK_PASSAGE, SELECT, PolicyQA, answer_from_evidence
 
 
 class CitedAnswerTests(unittest.TestCase):
@@ -170,3 +170,26 @@ class CitedAnswerTests(unittest.TestCase):
         self.assertFalse(result["rejection"]["full_passages_rechecked"])
         self.assertEqual(result["citations"], [])
         self.assertEqual(self.model.complete.call_count, 2)
+
+    def test_recheck_sends_one_complete_passage_once_and_fails_closed(self):
+        hit = Hit("doc#1", "Open Tuesday. Closed Wednesday.", 0.9)
+        for verdict, status in [("NO", "rejected"), ("YES or NO", "unverified")]:
+            with self.subTest(verdict=verdict):
+                self.model.complete.side_effect = ["[1,2]", "NO", verdict]
+                result = answer_from_evidence("What time on Tuesday?", [hit], self.model)
+                self.assertEqual(result["status"], status)
+                self.assertEqual(result["citations"], [])
+                self.assertNotIn(hit.text, result["answer"])
+                self.model.complete.assert_called_with(
+                    CHECK_PASSAGE, {"question": "What time on Tuesday?", "passage": hit.text}, 6
+                )
+
+    def test_multi_source_recheck_keeps_joint_verification(self):
+        hits = [Hit("a", "Weekdays only. Open at noon.", 1),
+                Hit("b", "Weekends only. Open at ten.", 0.9)]
+        self.model.complete.side_effect = ["[2,4]", "NO", "YES"]
+        result = answer_from_evidence("When does it open each day?", hits, self.model)
+        instruction, data, _ = self.model.complete.call_args.args
+        self.assertEqual(instruction, CHECK)
+        self.assertEqual([item["statement"] for item in data["statements"]], [h.text for h in hits])
+        self.assertEqual(len(result["citations"]), 2)
