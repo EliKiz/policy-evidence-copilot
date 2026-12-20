@@ -214,3 +214,25 @@ class CitedAnswerTests(unittest.TestCase):
                 self.model.complete.side_effect = [selection, "NO", verdict]
                 result = answer_from_evidence(question, hits, self.model, dense_first=first)
                 self.assertEqual(result["citations"], [])
+
+    def test_pipeline_requires_dense_and_reranked_leaders_to_agree(self):
+        qa = PolicyQA.__new__(PolicyQA)
+        qa.search, qa.reranker = Mock(), Mock()
+        hits = [Hit("a", "Open Tuesday. Bring ID.", 1), Hit("b", "Open Monday. Bring ID.", 0.9)]
+        for candidates, scores, expected, calls in [
+            (hits, [2, 1], "answered", 4),
+            (hits, [1, 2], "rejected", 3),
+            ([], [], "abstained", 0),
+        ]:
+            with self.subTest(scores=scores):
+                qa.model = Mock()
+                qa.search.search.return_value = candidates
+                qa.reranker.score.return_value = scores
+                qa.model.complete.side_effect = ["[1]", "NO", "NO", "YES"]
+                result = qa.answer("When can I visit?")
+                self.assertEqual(result["status"], expected)
+                self.assertEqual(qa.model.complete.call_count, calls)
+                if expected == "answered":
+                    self.assertEqual(result["citations"], [{"source": "a", "quote": hits[0].text}])
+                else:
+                    self.assertEqual(result["citations"], [])

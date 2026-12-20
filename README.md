@@ -345,6 +345,16 @@ The selector declined four and the verifier rejected the fifth. There were
 no malformed outputs. Inspect the full text, citations, and expected sources
 in the [December 12 CPU run](https://github.com/EliKiz/policy-evidence-copilot/actions/runs/48944837257).
 
+In the [FP32 retry experiment](https://github.com/EliKiz/policy-evidence-copilot/actions/runs/50572963589),
+the only changed answer versus the [previous run](https://github.com/EliKiz/policy-evidence-copilot/actions/runs/50251544268)
+was development case `q12`. The model now cited the branch and identity
+check for a printed statement after account closure. Development answers
+increased from 12 to 13 of 16, with exact source sets rising from 11 to 12.
+On the previously inspected held-out split, 12 of 16 were answered with
+exact source sets in both runs. The system withheld answers on all nine
+questions without evidence across both splits. This small development gain
+does not establish an improvement on new questions.
+
 ## Offline lexical baseline
 
 A dependency-free Python CLI retrieves exact policy excerpts with stable source IDs. It returns no evidence when no token matches. It does **not** generate answers, call an LLM, implement a complete RAG system, or determine eligibility. A shared word can still retrieve irrelevant evidence; this is a baseline to measure and improve, not a banking product.
