@@ -4,7 +4,7 @@ from unittest.mock import Mock, patch
 
 from copilot import Hit
 from evaluate_answers import evaluate_answers, main
-from model_answers import CHECK, SELECT, PolicyQA, answer_from_evidence
+from model_answers import CHECK, CHECK_PASSAGE, SELECT, PolicyQA, answer_from_evidence
 
 
 class CitedAnswerTests(unittest.TestCase):
@@ -170,3 +170,69 @@ class CitedAnswerTests(unittest.TestCase):
         self.assertFalse(result["rejection"]["full_passages_rechecked"])
         self.assertEqual(result["citations"], [])
         self.assertEqual(self.model.complete.call_count, 2)
+
+    def test_second_opinion_sends_one_passage_and_fails_closed(self):
+        hit = Hit("doc#1", "Open Tuesday. Closed Wednesday.", 0.9)
+        for verdict, status in [("NO", "rejected"), ("YES or NO", "unverified")]:
+            with self.subTest(verdict=verdict):
+                self.model.complete.side_effect = ["[1,2]", "NO", "NO", verdict]
+                result = answer_from_evidence("What time on Tuesday?", [hit], self.model, dense_first=hit.source)
+                self.assertEqual(result["status"], status)
+                self.assertEqual(result["citations"], [])
+                self.assertNotIn(hit.text, result["answer"])
+                self.model.complete.assert_called_with(
+                    CHECK_PASSAGE, {"context": hit.text, "question": "What time on Tuesday?"}, 6
+                )
+
+    def test_multi_source_recheck_keeps_joint_verification(self):
+        hits = [Hit("a", "Weekdays only. Open at noon.", 1),
+                Hit("b", "Weekends only. Open at ten.", 0.9)]
+        self.model.complete.side_effect = ["[2,4]", "NO", "YES"]
+        result = answer_from_evidence("When does it open each day?", hits, self.model)
+        instruction, data, _ = self.model.complete.call_args.args
+        self.assertEqual(instruction, CHECK)
+        self.assertEqual([item["statement"] for item in data["statements"]], [h.text for h in hits])
+        self.assertEqual(len(result["citations"]), 2)
+
+    def test_consensus_can_recover_the_full_quote_only(self):
+        hit = Hit("a", "Available at reception. Bring your ID.", 1)
+        self.model.complete.side_effect = ["[1]", "NO", "NO", "YES"]
+        result = answer_from_evidence("Where can I collect it?", [hit], self.model, dense_first="a")
+        self.assertEqual(result["answer"], hit.text + " [a]")
+        self.assertEqual(result["citations"], [{"source": "a", "quote": hit.text}])
+
+    def test_no_extra_opinion_for_disagreement_compound_or_invalid_verdict(self):
+        hits = [Hit("a", "Starts at noon. Ends at two.", 1), Hit("b", "Come early. Bring ID.", 0)]
+        for question, first, selection, verdict in [
+            ("When and where is the meeting?", "a", "[1]", "NO"),
+            ("When? Where?", "a", "[1]", "NO"),
+            ("When?", "b", "[1]", "NO"),
+            ("When?", "a", "[3]", "NO"),
+            ("When?", "a", "[1]", "Maybe"),
+        ]:
+            with self.subTest(question=question, first=first, selection=selection, verdict=verdict):
+                self.model.complete.side_effect = [selection, "NO", verdict]
+                result = answer_from_evidence(question, hits, self.model, dense_first=first)
+                self.assertEqual(result["citations"], [])
+
+    def test_pipeline_requires_dense_and_reranked_leaders_to_agree(self):
+        qa = PolicyQA.__new__(PolicyQA)
+        qa.search, qa.reranker = Mock(), Mock()
+        hits = [Hit("a", "Open Tuesday. Bring ID.", 1), Hit("b", "Open Monday. Bring ID.", 0.9)]
+        for candidates, scores, expected, calls in [
+            (hits, [2, 1], "answered", 4),
+            (hits, [1, 2], "rejected", 3),
+            ([], [], "abstained", 0),
+        ]:
+            with self.subTest(scores=scores):
+                qa.model = Mock()
+                qa.search.search.return_value = candidates
+                qa.reranker.score.return_value = scores
+                qa.model.complete.side_effect = ["[1]", "NO", "NO", "YES"]
+                result = qa.answer("When can I visit?")
+                self.assertEqual(result["status"], expected)
+                self.assertEqual(qa.model.complete.call_count, calls)
+                if expected == "answered":
+                    self.assertEqual(result["citations"], [{"source": "a", "quote": hits[0].text}])
+                else:
+                    self.assertEqual(result["citations"], [])

@@ -251,7 +251,17 @@ reads the first five. It constructs an extractive answer by selecting sentence I
 The application copies those sentences and appends stable passage IDs.
 The JSON includes the full source text so a reader can check the context.
 Qwen checks the complete selection for sufficiency. If a selected sentence
-omits context, it can check the full text of the same cited passages once. It can
+omits context, it can check the full text of the same cited passages once.
+If that check also returns NO, the application can ask one more question
+about the full passage. This requires a single selected source ranked first
+by both retrieval stages. An English heuristic skips common compound requests
+because the extra prompt can accept partial evidence. It cannot detect every
+compound question. Only an explicit YES releases the complete cited passage.
+This adds at most one model call and never retries an empty selection or a
+malformed verdict. Run `python prompt_probe.py` to inspect the prompt in
+isolation on development passages and synthetic negative controls, including
+a partial answer. The historical Q4 benchmark uses frozen reranked hits
+without the dense first result, so the extra check stays off there. Qwen can
 still misjudge relevance or omit details. If the selector finds no answer or the verifier rejects a selection, the user sees an explicit insufficient-evidence message. The report distinguishes these outcomes as `abstained` and `rejected`.
 Malformed citations or an unreadable verdict produce an unverified response.
 
@@ -334,6 +344,16 @@ All five unanswerable questions received the insufficient-evidence message.
 The selector declined four and the verifier rejected the fifth. There were
 no malformed outputs. Inspect the full text, citations, and expected sources
 in the [December 12 CPU run](https://github.com/EliKiz/policy-evidence-copilot/actions/runs/48944837257).
+
+In the [FP32 retry experiment](https://github.com/EliKiz/policy-evidence-copilot/actions/runs/50572963589),
+the only changed answer versus the [previous run](https://github.com/EliKiz/policy-evidence-copilot/actions/runs/50251544268)
+was development case `q12`. The model now cited the branch and identity
+check for a printed statement after account closure. Development answers
+increased from 12 to 13 of 16, with exact source sets rising from 11 to 12.
+On the previously inspected held-out split, 12 of 16 were answered with
+exact source sets in both runs. The system withheld answers on all nine
+questions without evidence across both splits. This small development gain
+does not establish an improvement on new questions.
 
 ## Offline lexical baseline
 
