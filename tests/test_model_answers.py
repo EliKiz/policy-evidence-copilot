@@ -254,8 +254,8 @@ class CitedAnswerTests(unittest.TestCase):
                 self.assertEqual(result["citations"], [
                     {"source": hits[i].source, "quote": hits[i].text} for i in expected])
                 for call, hit in zip(model.complete.call_args_list[3:], reversed(hits), strict=True):
-                    self.assertEqual(call.args[1]["statements"], [
-                        {"statement": hit.text, "passage": hit.text}])
+                    self.assertEqual(call.args, (CHECK_PASSAGE, {
+                        "context": hit.text, "question": "What is the shipping time?"}, 6))
 
     def test_trim_never_rescues_a_rejected_pair_or_splits_detected_compound_questions(self):
         hits = [Hit("a", "Open Tuesday. Bring ID.", 1), Hit("b", "Free entry. Reserve first.", 0.9)]

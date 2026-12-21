@@ -136,11 +136,12 @@ def answer_from_evidence(question, hits, model, *, diagnose_rejections=False, de
     # verified pair when exactly one passage answers the entire request alone.
     if (retried and len(sources) == 2 and simple_request(question)
             and not re.search(r"\b(each|every|all|compare|versus)\b", question, re.I)):
-        verdicts = [check([item]) for item in complete]
+        pair = list(sources.values())
+        verdicts = [check_passage(model, question, item["quote"]) for item in pair]
         if sorted(verdicts) == ["NO", "YES"]:
             winner = verdicts.index("YES")
             return {"status": "answered", "answer": rendered[winner],
-                    "citations": [list(sources.values())[winner]]}
+                    "citations": [pair[winner]]}
     return {"status": "answered", "answer": "\n".join(rendered), "citations": list(sources.values())}
 
 
