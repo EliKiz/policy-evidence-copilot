@@ -263,7 +263,15 @@ isolation on development passages and synthetic negative controls, including
 a partial answer. The historical Q4 benchmark uses frozen reranked hits
 without the dense first result, so the extra check stays off there. Qwen can
 still misjudge relevance or omit details. If the selector finds no answer or the verifier rejects a selection, the user sees an explicit insufficient-evidence message. The report distinguishes these outcomes as `abstained` and `rejected`.
-Malformed citations or an unreadable verdict produce an unverified response.
+After a successful full-passage retry with two sources and a simple request,
+Qwen checks each full passage separately. If exactly one gets YES and the
+other gets NO, the response keeps just the verified passage and its citation.
+This costs two additional calls in that case. Ambiguous or malformed pruning
+decisions preserve the verified pair. Compound requests detected by the
+English heuristic skip pruning. The heuristic and model can miss conditions,
+so check the full sources when the distinction matters.
+Malformed selections or unreadable initial verification verdicts produce an
+unverified response.
 
 Run `python evaluate_answers.py --output answer-report.json` to inspect all
 21 development cases, their generated answers, citations, and expected source

@@ -236,3 +236,37 @@ class CitedAnswerTests(unittest.TestCase):
                     self.assertEqual(result["citations"], [{"source": "a", "quote": hits[0].text}])
                 else:
                     self.assertEqual(result["citations"], [])
+
+    def test_trim_only_a_verified_pair_with_one_sufficient_passage(self):
+        hits = [Hit("a", "Orders ship daily. Allow two days.", 1),
+                Hit("b", "Returns are free. Keep the receipt.", 0.9)]
+        for decisions, expected in [
+            (["YES", "NO"], [0]), (["NO", "YES"], [1]), (["YES", "YES"], [1, 0]),
+            (["NO", "NO"], [1, 0]), (["YES", "unknown"], [1, 0]),
+        ]:
+            with self.subTest(decisions=decisions):
+                model = Mock()
+                # The selector returns the second hit first.
+                model.complete.side_effect = ["[3,1]", "NO", "YES", *reversed(decisions)]
+                result = answer_from_evidence("What is the shipping time?", hits, model)
+                self.assertEqual(result["answer"], "\n".join(
+                    f"{hits[i].text} [{hits[i].source}]" for i in expected))
+                self.assertEqual(result["citations"], [
+                    {"source": hits[i].source, "quote": hits[i].text} for i in expected])
+                for call, hit in zip(model.complete.call_args_list[3:], reversed(hits), strict=True):
+                    self.assertEqual(call.args[1]["statements"], [
+                        {"statement": hit.text, "passage": hit.text}])
+
+    def test_trim_never_rescues_a_rejected_pair_or_splits_detected_compound_questions(self):
+        hits = [Hit("a", "Open Tuesday. Bring ID.", 1), Hit("b", "Free entry. Reserve first.", 0.9)]
+        for question, verdict, expected in [
+            ("When?", "NO", "rejected"), ("When?", "Maybe", "unverified"),
+            ("When and how much?", "YES", "answered"),
+        ]:
+            with self.subTest(question=question, verdict=verdict):
+                model = Mock()
+                model.complete.side_effect = ["[1,3]", "NO", verdict]
+                result = answer_from_evidence(question, hits, model)
+                self.assertEqual(result["status"], expected)
+                self.assertEqual(len(result["citations"]), 2 if expected == "answered" else 0)
+                self.assertEqual(model.complete.call_count, 3)
