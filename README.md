@@ -321,6 +321,32 @@ held-out answers included their required sentences. Seven answerable cases
 were withheld. The extra citation in `q09` still fails the exact source check.
 The labels were written after inspecting these results.
 
+### Locate withheld evidence
+
+The same audit lists unanswered **answerable** cases under `withheld`.
+It compares required sentences with the initial selection and reconstructs
+the full passages considered on a retry from the versioned synthetic corpus.
+A missing ranking or unavailable rejection trace leaves the stage unknown.
+Rejected text never contributes to displayed answer coverage.
+
+In the [subsequent FP32 run](https://github.com/EliKiz/policy-evidence-copilot/actions/runs/50725770604),
+all seven withheld cases had every labeled source in the reranked top five.
+The transfer answer in development case `q09` now cited only the relevant
+transfer policy. The seven refusals were unchanged.
+
+| Evidence at verification | Development | Previously inspected held-out |
+|---|---|---|
+| All required sentences selected initially | q01, q03 | h01 |
+| Missing sentences supplied by the full-passage retry | None | h02, h05 |
+| Required evidence still missing after retry | None | h11 |
+| Selector returned no sentences | q15 | None |
+
+For `h05`, the retry supplied the missing disposal instruction but also
+included an unrelated passage about unlocking a card. In `h11`, the selected
+card renewal policy could never answer the phone-number question.
+Presence of all required sentences alone does not establish that a refusal
+was a verifier error. Review `extra_sources` and the original question too.
+
 ### Ask about local files
 
 After installing the dependencies above, try this synthetic example from
