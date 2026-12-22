@@ -63,3 +63,38 @@ class SentenceCoverageTests(unittest.TestCase):
                 row["question"] = "Different question?"
             with self.subTest(change=change), self.assertRaises(ValueError):
                 audit(report)
+
+    def test_rejected_evidence_never_counts_as_rendered_coverage(self):
+        report = fixture()
+        row = report["queries"][3]
+        source, = row["relevant_ids"]
+        first, second = row["citations"][0]["quote"].split(". ")
+        selected = [{"source": source, "sentence": first + "."}]
+        row.update(status="rejected", answer="No answer", citations=[], reranked_top_five=[source],
+                   rejection={"selected": selected, "full_passages_rechecked": False})
+        result = audit(report)
+        self.assertEqual(result["covered_sentences"], 21)
+        self.assertEqual(result["withheld"][0]["stage"], "incomplete_evidence_rejected")
+        row["rejection"]["full_passages_rechecked"] = True
+        trace, = audit(report)["withheld"]
+        self.assertEqual(trace["stage"], "complete_retry_rejected")
+        self.assertEqual(trace["missing_at_selection"], [(source, second)])
+        self.assertEqual(trace["missing_at_final_check"], [])
+        selected.append({"source": source, "sentence": second})
+        self.assertEqual(audit(report)["withheld"][0]["stage"], "complete_selection_rejected")
+        selected[0]["sentence"] = "Not in the source."
+        with self.assertRaises(ValueError):
+            audit(report)
+
+    def test_distinguishes_missing_trace_retrieval_and_empty_selection(self):
+        report = fixture()
+        row = report["queries"][0]
+        row.update(status="abstained", reason="model_reported_unknown", answer="No answer", citations=[])
+        self.assertEqual(audit(report)["withheld"][0]["stage"], "unknown")
+        row["reranked_top_five"] = []
+        self.assertEqual(audit(report)["withheld"][0]["stage"], "retrieval_miss")
+        row["reranked_top_five"] = row["relevant_ids"]
+        self.assertEqual(audit(report)["withheld"][0]["stage"], "empty_selection")
+        row["reranked_top_five"] = ["unknown"]
+        with self.assertRaises(ValueError):
+            audit(report)

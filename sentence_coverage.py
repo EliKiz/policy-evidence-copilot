@@ -36,6 +36,53 @@ def rendered(row, docs):
     return found
 
 
+def inspect_withheld(row, docs, expected):
+    """Describe the evidence available at each observed step, without assigning blame."""
+    result = {"id": row["id"], "reason": row.get("reason"), "stage": "unknown"}
+    ranked = row.get("reranked_top_five")
+    if ranked is None:
+        return result
+    if (not isinstance(ranked, list) or len(ranked) > 5
+            or any(not isinstance(k, str) or k not in docs for k in ranked)
+            or len(set(ranked)) != len(ranked)):
+        raise ValueError(f"Invalid ranking for {row['id']}")
+    sources = {source for source, _ in expected}
+    result["missing_sources"] = sorted(sources.difference(ranked))
+    if result["missing_sources"]:
+        result["stage"] = "retrieval_miss"
+    elif row["status"] == "abstained" and row.get("reason") == "model_reported_unknown":
+        result["stage"] = "empty_selection"
+    elif row["status"] == "rejected" and "rejection" in row:
+        trace = row["rejection"]
+        if not isinstance(trace, dict):
+            raise ValueError(f"Invalid rejection trace for {row['id']}")
+        retry = trace.get("full_passages_rechecked")
+        items = trace.get("selected")
+        if type(retry) is not bool or not isinstance(items, list) or not items:
+            raise ValueError(f"Invalid rejection trace for {row['id']}")
+        selected = set()
+        for item in items:
+            if not isinstance(item, dict) or not isinstance(item.get("sentence"), str):
+                raise ValueError(f"Invalid selected evidence for {row['id']}")
+            source, text = item.get("source"), item.get("sentence")
+            if source not in ranked or text not in sentences(docs[source]):
+                raise ValueError(f"Invalid selected evidence for {row['id']}")
+            selected.add((source, text))
+        used = {source for source, _ in selected}
+        final = ({(k, sentence) for k in used for sentence in sentences(docs[k])}
+                 if retry else selected)
+        result.update(missing_at_selection=sorted(expected - selected),
+                      missing_at_final_check=sorted(expected - final),
+                      extra_sources=sorted(used - sources))
+        if expected <= selected:
+            result["stage"] = "complete_selection_rejected"
+        elif expected <= final:
+            result["stage"] = "complete_retry_rejected"
+        else:
+            result["stage"] = "incomplete_evidence_rejected"
+    return result
+
+
 def audit(report):
     labels = json.loads(LABELS.read_text(encoding="utf-8"))
     split = report["split"]
@@ -48,6 +95,7 @@ def audit(report):
             or set(rows) != {q["id"] for q in questions["queries"]}):
         raise ValueError("Expected a complete report for the selected dataset")
     results = []
+    withheld = []
     for case in questions["queries"]:
         key = case["id"]
         row = rows[key]
@@ -63,6 +111,8 @@ def audit(report):
             raise ValueError(f"Invalid sentence labels for {key}")
         expected = {(source, sentence) for source, items in required.items() for sentence in items}
         actual = rendered(row, docs)
+        if row["status"] != "answered":
+            withheld.append(inspect_withheld(row, docs, expected))
         results.append({"id": key, "status": row["status"], "required": len(expected),
                         "covered": len(expected & actual), "missing": sorted(expected - actual),
                         "additional": sorted(actual - expected)})
@@ -72,6 +122,7 @@ def audit(report):
         "incomplete_answers": [r["id"] for r in results if r["status"] == "answered" and r["missing"]],
         "covered_sentences": sum(r["covered"] for r in results),
         "required_sentences": sum(r["required"] for r in results),
+        "withheld": withheld,
         "queries": results,
     }
 
