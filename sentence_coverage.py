@@ -114,17 +114,29 @@ def audit(report):
         if row["status"] != "answered":
             withheld.append(inspect_withheld(row, docs, expected))
         results.append({"id": key, "status": row["status"], "required": len(expected),
+                        "exact_sources": {source for source, _ in actual} == set(required),
                         "covered": len(expected & actual), "missing": sorted(expected - actual),
                         "additional": sorted(actual - expected)})
     return {
         "split": split, "answerable": len(results),
         "complete": sum(not r["missing"] for r in results),
+        "complete_with_exact_sources": sum(not r["missing"] and r["exact_sources"] for r in results),
         "incomplete_answers": [r["id"] for r in results if r["status"] == "answered" and r["missing"]],
         "covered_sentences": sum(r["covered"] for r in results),
         "required_sentences": sum(r["required"] for r in results),
         "withheld": withheld,
         "queries": results,
     }
+
+
+def check_development(coverage):
+    """Check rendered answers against the development baseline from run 50725770604."""
+    if coverage["split"] != "development":
+        raise ValueError("Expected development coverage")
+    if coverage["incomplete_answers"]:
+        raise ValueError("Missing required sentences in " + ", ".join(coverage["incomplete_answers"]))
+    if coverage["complete_with_exact_sources"] < 13:
+        raise ValueError("Expected at least 13 complete answers with exactly the labeled sources")
 
 
 if __name__ == "__main__":
