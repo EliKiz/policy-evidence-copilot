@@ -1,7 +1,7 @@
 import unittest
 
 from benchmark_retrieval import load_dataset
-from sentence_coverage import audit
+from sentence_coverage import audit, check_development
 
 
 def fixture(split="development"):
@@ -98,3 +98,29 @@ class SentenceCoverageTests(unittest.TestCase):
         row["reranked_top_five"] = ["unknown"]
         with self.assertRaises(ValueError):
             audit(report)
+
+    def test_development_gate_rejects_partial_answers_even_above_the_floor(self):
+        report = fixture()
+        row = report["queries"][3]
+        source = row["citations"][0]
+        row["answer"] = source["quote"].split(". ")[0] + ". [" + source["source"] + "]"
+        with self.assertRaisesRegex(ValueError, "q04"):
+            check_development(audit(report))
+
+    def test_development_gate_counts_only_complete_answers_with_exact_sources(self):
+        report = fixture()
+        for row in report["queries"][:3]:
+            row.update(status="abstained", answer="Unknown", citations=[])
+        check_development(audit(report))
+        target, other = report["queries"][3:5]
+        target["answer"] += "\n" + other["answer"]
+        target["citations"].extend(other["citations"])
+        coverage = audit(report)
+        self.assertEqual(coverage["complete"], 13)
+        self.assertEqual(coverage["complete_with_exact_sources"], 12)
+        with self.assertRaisesRegex(ValueError, "at least 13"):
+            check_development(coverage)
+
+    def test_development_gate_rejects_a_held_out_report(self):
+        with self.assertRaisesRegex(ValueError, "Expected development"):
+            check_development(audit(fixture("held-out")))

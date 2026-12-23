@@ -287,8 +287,13 @@ an answer citing both sources and no others. Neither measure checks whether
 the quoted text fully answers the question.
 
 CI publishes `riverglass-answer-report` and `riverglass-answer-report-held-out`
-separately. The development thresholds remain in force. Held-out scores are
-reported for inspection without tuning a threshold on those questions.
+separately. Each artifact contains `answer-report.json` and `coverage.json`.
+On development questions, CI rejects any displayed answer that omits a
+required sentence. It also requires at least 13 complete answers with exactly
+the labeled sources, matching the [FP32 baseline](https://github.com/EliKiz/policy-evidence-copilot/actions/runs/50725770604).
+A refusal cannot satisfy that minimum. The existing checks for false answers,
+invalid outputs and refusals remain in force. Held-out scores are reported
+for inspection without applying development thresholds.
 
 To investigate a rejected answer, compare the dense and reranked top five
 in the evaluation JSON. The `rejection` field shows selected sentences and
