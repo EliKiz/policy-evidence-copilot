@@ -57,7 +57,7 @@ MAINTAINER_PERMISSIONS = frozenset({"admin", "maintain", "write"})
 SEVERITIES = ("blocking", "important")
 PRIOR_STATUSES = ("open", "fixed", "withdrawn")
 ACTIVE_STATES = ("open", "reopen")
-DEFAULT_MODEL = "sonnet"
+DEFAULT_MODEL = "claude-opus-5-6"
 DEFAULT_OUTSIDER_DAILY_LIMIT = 5
 
 MAX_FILES = 3000

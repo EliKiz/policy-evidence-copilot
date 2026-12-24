@@ -119,7 +119,7 @@ jobs:
           export CLAUDE_CODE_OAUTH_TOKEN
           cli_status=0
           "$RUNNER_TEMP/claude-review-cli/bin/claude" -p \
-            --safe-mode --model "$REVIEW_MODEL" --max-turns 3 --no-session-persistence \
+            --safe-mode --model "$REVIEW_MODEL" --effort medium --max-turns 3 --no-session-persistence \
             --tools '' --strict-mcp-config --mcp-config '{"mcpServers":{}}' \
             --disallowedTools 'mcp__*' \
             --output-format json --json-schema "$(cat "$input/schema.json")" \

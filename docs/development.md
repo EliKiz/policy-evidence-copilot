@@ -102,7 +102,7 @@ push to this repository or merge: only people with write access can.
 2. Add the token to [this repository's Actions secrets](https://github.com/EliKiz/policy-evidence-copilot/settings/secrets/actions)
    as `CLAUDE_CODE_OAUTH_TOKEN`.
 3. Optional [repository variables](https://github.com/EliKiz/policy-evidence-copilot/settings/variables/actions):
-   `CLAUDE_REVIEW_MODEL` (default `sonnet`) and
+   `CLAUDE_REVIEW_MODEL` (default `claude-opus-5-6`, run at medium effort) and
    `CLAUDE_REVIEW_OUTSIDER_DAILY_LIMIT` (default `5`).
 4. Allow the trigger. Since December 2, 2026, GitHub blocks
    `pull_request_target` in public repositories by default, and a blocked
