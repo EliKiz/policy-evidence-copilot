@@ -20,6 +20,21 @@ MAX_BODY_BYTES = MAX_FILES * MAX_FILE_BYTES + 64 * 1024
 MAX_PASSAGES = 2000
 
 
+def log_failure(logger, event, error):
+    """Log where a failure happened. Messages are omitted because they can quote documents."""
+    kinds = []
+    cause = error
+    while cause is not None and len(kinds) < 5:
+        kinds.append(type(cause).__name__)
+        origin, cause = cause, cause.__cause__
+    frame = origin.__traceback__
+    while frame is not None and frame.tb_next is not None:
+        frame = frame.tb_next
+    location = (f"{Path(frame.tb_frame.f_code.co_filename).name}:{frame.tb_lineno}"
+                if frame is not None else "unknown")
+    logger.error("%s: %s at %s", event, " from ".join(kinds), location)
+
+
 @dataclass(frozen=True)
 class Library:
     qa: object

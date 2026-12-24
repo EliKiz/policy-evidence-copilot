@@ -39,6 +39,8 @@ leaves the previous library available. Parsing uses temporary files that are
 removed after indexing.
 By default, uploaded vectors and passages are held in memory only. Restarting the API
 restores the startup corpus, which can be configured with `POLICY_CORPUS`.
+Failed uploads, indexing jobs and answers are logged with the error type and
+code location. Error messages, filenames and document text are left out.
 The existing
 `POST /v1/answers` endpoint continues to use the startup corpus.
 

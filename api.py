@@ -2,6 +2,7 @@
 
 from contextlib import asynccontextmanager
 import json
+import logging
 import os
 from pathlib import Path
 import re
@@ -20,8 +21,11 @@ from starlette.datastructures import Headers, UploadFile
 from model_answers import CORPUS, ContextLimitError, PolicyQA
 from indexing import IndexJobs, redis_client
 from web_library import (
-    MAX_BODY_BYTES, MAX_FILE_BYTES, MAX_FILES, build_library, initial_library, validate_names,
+    MAX_BODY_BYTES, MAX_FILE_BYTES, MAX_FILES, build_library, initial_library, log_failure,
+    validate_names,
 )
+
+logger = logging.getLogger("policy.api")
 
 WEB = Path(__file__).parent / "web"
 LOCAL_HOST = re.compile(r"(?:localhost|127\.0\.0\.1|\[::1\])(?::[0-9]{1,5})?", re.I)
@@ -235,6 +239,7 @@ async def replace_library(request: Request):
             try:
                 job = await run_in_threadpool(jobs.submit, files, request.state.library, request.state.qa)
             except Exception as error:
+                log_failure(logger, "Unable to queue an upload", error)
                 raise HTTPException(503, "Indexing service unavailable") from error
             if job is None:
                 raise HTTPException(409, "An upload is already being indexed")
@@ -243,8 +248,10 @@ async def replace_library(request: Request):
             candidate = await run_in_threadpool(build_library, request.state.qa, files)
         except (ValueError, OSError) as error:
             # Parser errors can contain document text. Keep responses independent of input.
+            log_failure(logger, "Unable to read an upload", error)
             raise HTTPException(422, "Unable to read or index the supplied documents") from error
         except Exception as error:
+            log_failure(logger, "Unable to index an upload", error)
             raise HTTPException(500, "Unable to index the supplied documents") from error
         request.state.library["current"] = candidate
         return candidate.describe()
@@ -265,6 +272,7 @@ def web_ask(payload: WebQuestion, request: Request):
         except ContextLimitError as error:
             raise HTTPException(422, "Question and evidence exceed the model context") from error
         except Exception as error:
+            log_failure(logger, "Unable to answer a question", error)
             raise HTTPException(500, "Unable to answer the question") from error
         return result
     finally:

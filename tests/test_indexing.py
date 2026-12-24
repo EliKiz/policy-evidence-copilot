@@ -172,7 +172,11 @@ class WorkerTests(unittest.TestCase):
 
     def test_invalid_payload_reports_failure_without_content(self):
         self.seed(b"private invalid JSON")
-        process_job(self.url, self.job, 45)
+        with self.assertLogs("policy.indexing", level="ERROR") as logs:
+            process_job(self.url, self.job, 45)
+        self.assertIn(self.job, logs.output[0])
+        self.assertIn("JSONDecodeError", logs.output[0])
+        self.assertNotIn("private", str(logs.output))
         self.assertEqual(self.redis.get(key(self.job, "status")), b"failed")
         self.assertIsNone(self.redis.get(key(self.job, "result")))
         self.encoder.assert_not_called()
@@ -195,6 +199,17 @@ class WorkerTests(unittest.TestCase):
         child.kill.assert_called_once_with()
         self.assertEqual(child.join.call_args_list, [call(5), call(2), call()])
         self.assertEqual(self.redis.get(key(self.job, "status")), b"failed")
+
+    def test_worker_logs_an_outage_once(self):
+        self.redis.blpop = MagicMock(side_effect=[
+            ConnectionError("private"), ConnectionError("private"), None,
+            ConnectionError("private"), KeyboardInterrupt()])
+        with patch.dict(os.environ, POLICY_REDIS_URL=self.url), patch("indexing.time.sleep"), \
+             self.assertLogs("policy.indexing", level="ERROR") as logs:
+            with self.assertRaises(KeyboardInterrupt):
+                worker()
+        self.assertEqual(len(logs.output), 2)
+        self.assertNotIn("private", str(logs.output))
 
     def test_worker_reports_nonzero_child_exit(self):
         self.seed()

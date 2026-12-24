@@ -2,6 +2,7 @@
 
 import base64
 import json
+import logging
 import multiprocessing
 import os
 import re
@@ -13,8 +14,11 @@ from uuid import uuid4
 from dense_retrieval import MiniLMEncoder, unit_vectors
 from ingest import MAX_CHARS
 from web_library import (
-    MAX_BODY_BYTES, MAX_PASSAGES, make_library, parse_uploads, persist_library, validate_names,
+    MAX_BODY_BYTES, MAX_PASSAGES, log_failure, make_library, parse_uploads, persist_library,
+    validate_names,
 )
+
+logger = logging.getLogger("policy.indexing")
 
 PREFIX = "policy:index:v1:"
 QUEUE = PREFIX + "queue"
@@ -114,12 +118,13 @@ def process_job(url, job, ttl):
         if len(result) > MAX_RESULT:
             raise ValueError("Result too large")
         worker_write(client, job, "finished", result, ttl)
-    except Exception:
+    except Exception as error:
         # Never return parser/model diagnostics or uploaded content.
+        log_failure(logger, f"Indexing job {job} failed", error)
         try:
             worker_write(client, job, "failed", ttl=ttl)
-        except Exception:
-            pass
+        except Exception as write_error:
+            log_failure(logger, f"Unable to report failure of job {job}", write_error)
     finally:
         client.close()
 
@@ -128,9 +133,11 @@ def worker():
     url = os.environ["POLICY_REDIS_URL"]
     timeout = timeout_seconds()
     client = redis_client(url)
+    failing = False
     while True:
         try:
             item = client.blpop(QUEUE, timeout=1)
+            failing = False
             if not item:
                 continue
             job = item[1].decode("ascii")
@@ -141,6 +148,7 @@ def worker():
             child.start()
             child.join(timeout)
             if child.is_alive():
+                logger.error("Indexing job %s exceeded %s seconds", job, timeout)
                 child.terminate()
                 child.join(2)
                 if child.is_alive():
@@ -148,8 +156,12 @@ def worker():
                     child.join()
                 worker_write(client, job, "failed", ttl=timeout + 30)
             elif child.exitcode:
+                logger.error("Indexing job %s exited with code %s", job, child.exitcode)
                 worker_write(client, job, "failed", ttl=timeout + 30)
-        except Exception:
+        except Exception as error:
+            if not failing:  # Log an outage once, not on every retry.
+                log_failure(logger, "Indexing worker error", error)
+            failing = True
             time.sleep(1)
 
 
@@ -198,8 +210,9 @@ class IndexJobs:
             pipe.delete(*(key(job, kind) for kind in ("lease", "payload", "status", "result")))
             pipe.lrem(QUEUE, 0, job)
             pipe.execute()
-        except Exception:
-            pass  # Redis TTLs still bound the lifetime of all job data.
+        except Exception as error:
+            # Redis TTLs still bound the lifetime of all job data.
+            log_failure(logger, f"Unable to clean up job {job}", error)
 
     def monitor(self, job, names, library, qa):
         deadline = time.monotonic() + self.timeout
@@ -208,6 +221,7 @@ class IndexJobs:
             while not self.stop.is_set():
                 if time.monotonic() >= deadline:
                     detail = TIMEOUT
+                    logger.error("Job %s timed out before publication", job)
                     break
                 status = self.client.get(key(job, "status"))
                 if status == b"indexing":
@@ -231,8 +245,8 @@ class IndexJobs:
                 elif status != b"queued":
                     break
                 self.stop.wait(0.2)
-        except Exception:
-            pass
+        except Exception as error:
+            log_failure(logger, f"Unable to publish job {job}", error)
         finally:
             self.cleanup(job)
             with self.lock:
