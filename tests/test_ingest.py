@@ -17,6 +17,35 @@ class IngestionTests(unittest.TestCase):
             (3, len(first) + MAX_CHARS, "aaaaa"),
         ])
 
+    def test_sentences_stay_whole_and_offsets_match(self):
+        sentences = [f"Rule {i} lets a member of group {i} request a service at any branch "
+                     f"{'after signing the form ' * (i % 4)}today." for i in range(60)]
+        for separator in (" ", "\n"):
+            with self.subTest(separator=separator):
+                text = separator.join(sentences)
+                result = list(chunks(text))
+                self.assertGreater(len(result), 5)
+                for line, offset, excerpt in result:
+                    self.assertLessEqual(len(excerpt), MAX_CHARS)
+                    self.assertTrue(excerpt.startswith("Rule ") and excerpt.endswith("today."))
+                    self.assertEqual(text[offset:offset + len(excerpt)], excerpt)
+                    self.assertEqual(line, text.count("\n", 0, offset) + 1)
+                self.assertEqual(separator.join(item[2] for item in result), text)
+
+    def test_sentence_ending_exactly_at_the_limit(self):
+        first = "a" * (MAX_CHARS - 1) + "."
+        self.assertEqual([item[2] for item in chunks(first + " Next one.")], [first, "Next one."])
+
+    def test_boundary_fallbacks(self):
+        words = ("word " * 150).strip()
+        self.assertTrue(all(set(item[2].split()) == {"word"} for item in chunks(words)))
+        items = "\n".join(f"{i}. item without final punctuation" for i in range(1, 40))
+        for _, _, excerpt in chunks(items):
+            self.assertRegex(excerpt, r"^\d+\. item")
+            self.assertTrue(excerpt.endswith("punctuation"))
+        quoted = 'He said "stop." ' * 60
+        self.assertTrue(all(item[2].endswith('"stop."') for item in chunks(quoted)))
+
     def test_stable_searchable_passages_and_replacement(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
