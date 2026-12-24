@@ -7,10 +7,11 @@ from statistics import fmean
 from time import perf_counter
 
 from copilot import Retriever
-from retrieval_metrics import ranking_metrics, summarize_rankings
+from retrieval_metrics import ranking_metrics, summarize_rankings, wilson_interval
 
 
 DATASET = Path(__file__).resolve().parent / "data" / "retrieval_v1"
+DATASETS = {"riverglass": DATASET, "doc2dial": Path(".rag-cache/doc2dial_v1")}
 
 
 def has_nonempty_strings(entry, fields):
@@ -143,6 +144,8 @@ def build_report(corpus, labels, method, candidate_ids, ranked_ids):
         "unanswerable_count": len(rows) - len(answerable),
         "unanswerable_with_candidates": with_candidates,
         "ranking": summarize_rankings(answerable),
+        "hit_at_5_ci95": wilson_interval(
+            sum(row.get("hit_at_5") == 1 for row in rows), len(answerable)),
         "queries": rows,
     }
 
@@ -151,18 +154,25 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--retriever", choices=("lexical", "dense", "compare"), default="lexical")
     parser.add_argument("--split", choices=("development", "held-out"), default="development")
+    parser.add_argument("--dataset", choices=tuple(DATASETS), default="riverglass")
     parser.add_argument("--rerank", action="store_true", help="include dense reranking in the comparison")
-    parser.add_argument("--index", type=Path, default=Path(".rag-cache/riverglass-dense.json"))
+    parser.add_argument("--index", type=Path, help="embedding cache, separate for each dataset by default")
     args = parser.parse_args()
+    dataset = DATASETS[args.dataset]
+    index = args.index or Path(f".rag-cache/{args.dataset}-dense.json")
     if args.rerank and args.retriever != "compare":
         parser.error("--rerank requires --retriever compare")
     try:
         if args.retriever == "compare":
             report = evaluate_methods(
-                DATASET, ("lexical", "dense"), cache_path=args.index, rerank=args.rerank, split=args.split
+                dataset, ("lexical", "dense"), cache_path=index, rerank=args.rerank, split=args.split
             )
         else:
-            report = evaluate(method=args.retriever, cache_path=args.index, split=args.split)
+            report = evaluate(dataset, method=args.retriever, cache_path=index, split=args.split)
+    except FileNotFoundError as error:
+        if args.dataset != "doc2dial":
+            raise
+        parser.exit(1, f"Missing {error.filename}. See data/doc2dial_v1/README.md to build this dataset.\n")
     except RuntimeError as error:
         parser.exit(1, f"{error}\n")
     print(json.dumps(report, indent=2))

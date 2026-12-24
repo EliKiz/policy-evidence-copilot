@@ -1,7 +1,7 @@
 import unittest
 
 from evaluate import evaluate
-from retrieval_metrics import ranking_metrics, summarize_rankings
+from retrieval_metrics import ranking_metrics, summarize_rankings, wilson_interval
 
 
 class RankingMetricsTests(unittest.TestCase):
@@ -50,6 +50,17 @@ class RankingMetricsTests(unittest.TestCase):
         for invalid in (0, 2.5, True):
             with self.subTest(k=invalid), self.assertRaises(ValueError):
                 ranking_metrics(["a"], ["a"], k=invalid)
+
+    def test_wilson_interval(self):
+        low, high = wilson_interval(0, 9)
+        self.assertEqual(low, 0)
+        self.assertAlmostEqual(high, 0.2992, places=3)
+        low, high = wilson_interval(25, 32)
+        self.assertAlmostEqual(low, 0.6125, places=3)
+        self.assertAlmostEqual(high, 0.8898, places=3)
+        for successes, total in ((1, 0), (3, 2), (-1, 2)):
+            with self.subTest(successes=successes), self.assertRaises(ValueError):
+                wilson_interval(successes, total)
 
     def test_scalar_id_collections_rejected(self):
         for ranked, relevant in (("chunk", ["chunk"]), (["chunk"], "chunk")):

@@ -1,5 +1,6 @@
 """Ranking metrics shared by lexical, dense, and reranked retrieval."""
 
+import math
 from statistics import fmean
 
 
@@ -24,6 +25,17 @@ def ranking_metrics(ranked_ids, relevant_ids, k=5):
     return {f"hit_at_{k}": float(bool(found)),
             f"recall_at_{k}": len(found) / len(relevant),
             f"reciprocal_rank_at_{k}": reciprocal}
+
+
+def wilson_interval(successes, total, z=1.96):
+    """95% interval for a proportion, usable for small samples and rates near 0 or 1."""
+    if not 0 <= successes <= total or total < 1:
+        raise ValueError("Expected 0 <= successes <= total and a positive total")
+    rate = successes / total
+    scale = 1 + z * z / total
+    center = (rate + z * z / (2 * total)) / scale
+    margin = z * math.sqrt(rate * (1 - rate) / total + z * z / (4 * total * total)) / scale
+    return [max(0.0, center - margin), min(1.0, center + margin)]
 
 
 def summarize_rankings(cases, *, k=5):

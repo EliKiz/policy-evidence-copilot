@@ -5,7 +5,7 @@ import json
 import sys
 from pathlib import Path
 
-from benchmark_retrieval import load_dataset
+from benchmark_retrieval import DATASETS, load_dataset
 from model_answers import MODEL_ID, REVISION, PolicyQA
 
 
@@ -48,11 +48,14 @@ def main(argv=None):
     parser.add_argument("--output", type=Path)
     parser.add_argument("--replay-output", type=Path, help="Separate single-passage refusal experiment")
     parser.add_argument("--split", choices=("development", "held-out"), default="development")
+    parser.add_argument("--dataset", choices=tuple(DATASETS), default="riverglass")
     args = parser.parse_args(argv)
+    if args.replay_output and args.dataset != "riverglass":
+        parser.error("Refusal replay needs the Riverglass sentence labels")
     if args.output and args.replay_output and args.output.resolve() == args.replay_output.resolve():
         parser.error("Use a separate path for replay output")
-    corpus, labels = load_dataset(split=args.split)
-    qa = PolicyQA(corpus["passages"])
+    corpus, labels = load_dataset(DATASETS[args.dataset], split=args.split)
+    qa = PolicyQA(corpus["passages"], cache_path=Path(f".rag-cache/{args.dataset}-dense.json"))
     report = evaluate_answers(labels, qa)
     output = json.dumps(report, indent=2)
     if args.output:

@@ -9,6 +9,9 @@ on:
       - 'retrieval_metrics.py'
       - 'copilot.py'
       - 'data/retrieval_v1/**'
+      - 'data/doc2dial_v1/**'
+      - 'build_public_benchmark.py'
+      - 'ingest.py'
       - '.github/workflows/dense-benchmark.yml'
   push:
     branches: [master]
@@ -20,6 +23,9 @@ on:
       - 'retrieval_metrics.py'
       - 'copilot.py'
       - 'data/retrieval_v1/**'
+      - 'data/doc2dial_v1/**'
+      - 'build_public_benchmark.py'
+      - 'ingest.py'
       - '.github/workflows/dense-benchmark.yml'
 
 permissions:
@@ -28,10 +34,12 @@ permissions:
 jobs:
   compare:
     strategy:
+      fail-fast: false
       matrix:
+        dataset: [riverglass, doc2dial]
         split: [development, held-out]
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 30
     env:
       HF_HUB_DISABLE_TELEMETRY: '1'
       OMP_NUM_THREADS: '2'
@@ -47,12 +55,19 @@ jobs:
         run: |
           python -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.10.0
           python -m pip install -r requirements-embeddings.txt
+      - name: Build the Doc2Dial dataset and check the documented lexical results
+        if: matrix.dataset == 'doc2dial'
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/doc2dial.zip" https://doc2dial.github.io/file/doc2dial_v1.0.1.zip
+          python build_public_benchmark.py "$RUNNER_TEMP/doc2dial.zip"
+          python -m unittest discover -s tests -p test_public_benchmark.py -v
       - name: Compare lexical, dense, and reranked retrieval
         env:
           QUERY_SPLIT: ${{ matrix.split }}
+          DATASET: ${{ matrix.dataset }}
           HF_HOME: ${{ runner.temp }}/hf
         run: |
-          python benchmark_retrieval.py --retriever compare --rerank --split "$QUERY_SPLIT" > "$RUNNER_TEMP/retrieval-comparison.json"
+          python benchmark_retrieval.py --retriever compare --rerank --dataset "$DATASET" --split "$QUERY_SPLIT" > "$RUNNER_TEMP/retrieval-comparison.json"
           python - "$RUNNER_TEMP/retrieval-comparison.json" <<'PY'
           import json
           from pathlib import Path
@@ -60,7 +75,7 @@ jobs:
 
           report = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
           for method, evaluation in report.items():
-              print(evaluation["split"], method, evaluation["ranking"])
+              print(evaluation["split"], method, evaluation["ranking"], evaluation["hit_at_5_ci95"])
               for row in evaluation["queries"]:
                   if row.get("recall_at_5", 1) < 1:
                       print("  missed", row["id"], sorted(set(row["relevant_ids"]) - set(row["top_five"])))
@@ -76,6 +91,6 @@ jobs:
           PY
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: retrieval-comparison-${{ matrix.split }}
+          name: retrieval-comparison-${{ matrix.dataset == 'doc2dial' && 'doc2dial-' || '' }}${{ matrix.split }}
           path: ${{ runner.temp }}/retrieval-comparison.json
           if-no-files-found: error

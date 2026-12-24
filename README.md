@@ -524,6 +524,35 @@ splits have limited room for gains at rank five. Use the separate
 `retrieval-comparison-held-out` and `retrieval-comparison-development`
 artifacts to inspect individual rankings.
 
+### Real pages and questions
+
+Riverglass has 30 short passages, and the 20 dense candidates cover two thirds of
+them. Lexical search already finds every labeled held-out passage, so the
+fixture cannot show whether embeddings or reranking help. The
+[Doc2Dial benchmark](data/doc2dial_v1/README.md) uses 5,113 passages from real
+public service pages and 199 questions written by crowd workers.
+
+[Build it](data/doc2dial_v1/README.md#build) from the original archive first.
+
+```sh
+python benchmark_retrieval.py --dataset doc2dial --split held-out
+python benchmark_retrieval.py --dataset doc2dial --split held-out --retriever compare --rerank
+python evaluate_answers.py --dataset doc2dial --split held-out --output .rag-cache/public.json
+```
+
+The lexical command needs no models. Its results on answerable
+questions follow.
+`hit_at_5_ci95` in the report is the 95% Wilson interval.
+
+| Split | Questions | Hit@5 | 95% interval | MRR@5 | Candidate recall@20 |
+|---|---:|---:|---:|---:|---:|
+| Riverglass held-out | 16 | 100% | 81–100% | 0.872 | 100% |
+| Doc2Dial development | 80 | 75.0% | 65–83% | 0.623 | 82.3% |
+| Doc2Dial held-out | 79 | 70.9% | 60–80% | 0.562 | 86.1% |
+
+The **Dense retrieval benchmark** workflow reports dense and reranked results for
+both datasets. Compare methods within one dataset and split.
+
 ### Compare lexical, dense, and reranked retrieval
 
 Use Python 3.11 in a virtual environment for the model dependencies:
