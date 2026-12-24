@@ -352,6 +352,25 @@ card renewal policy could never answer the phone-number question.
 Presence of all required sentences alone does not establish that a refusal
 was a verifier error. Review `extra_sources` and the original question too.
 
+### Replay refusals on one passage
+
+Run `python evaluate_answers.py --split development --output answer-report.json --replay-output replay.json`
+or select `--split held-out`. CI includes `replay.json` alongside the original
+report and sentence audit. The experiment leaves application responses and
+the development checks unchanged.
+
+For each abstention or rejected draft, run the same selector and verifier
+on just the first dense hit and separately on the first reranked hit.
+Identical leaders share one trial. The extra ranking-agreement check is off
+because each trial has only one ranking. Already answered and malformed
+outputs are skipped. Labels are used only for scoring.
+
+A complete replay must contain all required sentences and exactly the
+labeled sources. A single passage cannot meet a multi-source requirement.
+Inspect source mismatches, partial answers and false answers on questions
+without evidence before considering any change to the application.
+The two methods are paired comparisons. Do not add their recovery counts.
+
 ### Ask about local files
 
 After installing the dependencies above, try this synthetic example from
