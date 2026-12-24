@@ -1,6 +1,8 @@
 # Portfolio roadmap
 
-Original ideas aligned with the supplied AI Engineer resume. The Instagram reel was inaccessible, so these are not attributed to it. All projects are independent demonstrations using synthetic or licensed public data, never employer assets.
+Independent demonstrations using synthetic or licensed public data only. No
+employer code, documents or customer data. AI-assisted development is
+disclosed in the [README](README.md) and commit history.
 
 | Project | Demonstrates | Completion evidence |
 |---|---|---|
@@ -26,15 +28,5 @@ held-out questions. Citation coverage and refusals are reported separately for b
 
 ## Workflow
 
-Select one acceptance criterion from README, create a branch, implement, test, inspect the diff, and commit a meaningful change at its real time. Disclose AI assistance. Once GitHub is connected, push a branch and review the diff and hosted CI before merging. Never backdate or make empty activity commits. Never put the personal resume into the public repository.
-
-## GitHub assessment
-
-Connected account: EliKiz. Public repository: https://github.com/EliKiz/policy-evidence-copilot. Connector access is confirmed. Shell Git authentication failed, so the initial publication uses the GitHub connector. Local bootstrap commits are preserved locally; remote publication has its own commit history. Hosted CI status must be checked separately.
-
-## Daily automation
-
-The schedule is managed in the originating Codex chat. A useful increment
-starts on a branch. Merge after addressing actionable Claude findings and
-verifying that review and CI passed for the latest commit. Disclose AI
-assistance and skip commits when there is no useful change.
+Each change starts from one acceptance criterion on its own branch, with tests
+and a reviewed diff. It is merged after CI and review pass on the latest commit.
