@@ -1,22 +1,21 @@
-"""Offline evidence retrieval baseline; no LLM and no external requests."""
-import argparse
+"""Lexical search over passages, used as an offline baseline."""
+
 from collections import Counter
 from dataclasses import dataclass
-import json
 import math
-from pathlib import Path
 import re
 
-DATA = Path(__file__).parent / "data" / "policies.json"
 
 def tokens(text):
     return re.findall(r"[a-z0-9]+", text.lower())
+
 
 @dataclass(frozen=True)
 class Hit:
     source: str
     text: str
     score: float
+
 
 class Retriever:
     def __init__(self, documents):
@@ -39,19 +38,3 @@ class Retriever:
             if score:
                 scored.append(Hit(d["id"], d["text"], score))
         return sorted(scored, key=lambda h: (-h.score, h.source))[:k]
-
-    def answer(self, question):
-        hits = self.search(question)
-        if not hits:
-            return {"status": "abstained", "evidence": [], "message": "No matching evidence. Ask a reviewer."}
-        return {"status": "evidence_only", "evidence": [
-            {"source": h.source, "quote": h.text, "score": round(h.score, 6)} for h in hits],
-            "message": "Retrieved excerpts; relevance requires human review."}
-
-def load():
-    return Retriever(json.loads(DATA.read_text()))
-
-if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("question")
-    print(json.dumps(load().answer(parser.parse_args().question), indent=2))
