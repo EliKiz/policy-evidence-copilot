@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 import tempfile
+import time
 import unittest
 
 from policy_copilot.lexical import Retriever
@@ -43,8 +44,23 @@ class IngestionTests(unittest.TestCase):
         for _, _, excerpt in chunks(items):
             self.assertRegex(excerpt, r"^\d+\. item")
             self.assertTrue(excerpt.endswith("punctuation"))
+        for marker in ("1.9.", "a.", "iv.", "- 9.", "Section 9."):
+            with self.subTest(marker=marker):
+                clauses = "\n".join(f"{marker} Members may ask staff for help with this subject today."
+                                    for _ in range(40))
+                result = list(chunks(clauses))
+                self.assertGreater(len(result), 3)
+                for _, _, excerpt in result:
+                    self.assertTrue(excerpt.startswith(marker) and excerpt.endswith("today."))
         quoted = 'He said "stop." ' * 60
         self.assertTrue(all(item[2].endswith('"stop."') for item in chunks(quoted)))
+
+    def test_long_single_line_is_scanned_only_near_the_chunk(self):
+        text = "a. " * 1_000_000
+        started = time.perf_counter()
+        for _ in zip(range(2_000), chunks(text)):
+            pass
+        self.assertLess(time.perf_counter() - started, 2)
 
     def test_stable_searchable_passages_and_replacement(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -32,6 +32,10 @@ The Compose CI job exercises the workspace in Chromium at desktop and mobile
 sizes, checks queued and failed uploads and the successful replacement, and
 uploads screenshots as the `workspace-screenshots` artifact.
 
+The `models` volume caches downloads and `corpus` stores the embedding index and
+any ingested document text. Both survive `docker compose down`. Adding
+`--volumes` deletes them, including the ingested text.
+
 ## Indexing jobs
 
 In Compose, the API and worker communicate through a private Redis service.
@@ -186,9 +190,9 @@ ignored `.rag-cache/` directory. Changed passages invalidate the embedding
 cache the next time you ask a question.
 
 Chunks contain at most 600 characters. They end at a paragraph break where
-possible, then at the end of a sentence, a line or a word. A sentence is split
-only when it exceeds the limit itself. Sentence ends are found by punctuation,
-so an abbreviation such as `Dr.` can also end a chunk. Chunks do not overlap.
+possible, then at the end of a sentence, a line or a word. Sentence ends are found
+by punctuation followed by a space, so an abbreviation such as `Dr.` can also end
+a chunk, and unusual endings can be missed. Chunks do not overlap.
 A citation such as
 `library.txt#L1-C0` identifies the URL-escaped filename, one-based starting
 line and zero-based character offset from the start of the file after BOM

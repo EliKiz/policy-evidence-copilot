@@ -51,5 +51,5 @@ def check(local):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--local", action="store_true", help="Check the README library example")
+    parser.add_argument("--local", action="store_true", help="Check the usage guide library example")
     check(parser.parse_args().local)

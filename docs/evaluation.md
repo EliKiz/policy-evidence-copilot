@@ -23,27 +23,29 @@ python -m evaluation.coverage report.json
 ```
 
 The second command checks that each answer shows every required sentence. CI
-fails if a displayed development answer omits one, if an unanswerable question
-gets an answer, or if fewer than 13 development answers are complete.
+fails if a displayed development answer omits one, if an unanswerable development
+question gets an answer, or if fewer than 13 development answers are complete.
+Held-out results are reported without a threshold.
 
 ## Retrieval
 
-| Held-out questions | Hit@5 | MRR@5 | Mean latency |
-|---|---:|---:|---:|
-| Lexical | 100% | 0.872 | 0.07 ms |
-| MiniLM vectors | 100% | 0.969 | 7.45 ms |
-| MiniLM vectors + cross-encoder | 100% | 0.938 | 105.26 ms |
+| Held-out questions | Hit@5 | Recall@5 | MRR@5 | Mean latency |
+|---|---:|---:|---:|---:|
+| Lexical | 100% | 100% | 0.872 | 0.07 ms |
+| MiniLM vectors | 100% | 100% | 0.969 | 7.45 ms |
+| MiniLM vectors + cross-encoder | 100% | 100% | 0.938 | 105.26 ms |
 
-| Development questions | Hit@5 | MRR@5 | Mean latency |
-|---|---:|---:|---:|
-| Lexical | 93.75% | 0.745 | 0.05 ms |
-| MiniLM vectors | 100% | 0.906 | 6.82 ms |
-| MiniLM vectors + cross-encoder | 100% | 0.969 | 92.29 ms |
+| Development questions | Hit@5 | Recall@5 | MRR@5 | Mean latency |
+|---|---:|---:|---:|---:|
+| Lexical | 93.75% | 90.63% | 0.745 | 0.05 ms |
+| MiniLM vectors | 100% | 100% | 0.906 | 6.82 ms |
+| MiniLM vectors + cross-encoder | 100% | 100% | 0.969 | 92.29 ms |
 
 From the [held-out](https://github.com/EliKiz/policy-evidence-copilot/actions/runs/49213051874)
 and [development](https://github.com/EliKiz/policy-evidence-copilot/actions/runs/48790126377)
 runs. Hit@5 is the share of questions with a relevant passage in the first five.
-MRR@5 rewards placing it higher.
+Recall@5 is the share of all relevant passages found there. MRR@5 rewards placing
+the first one higher.
 
 ```sh
 python -m evaluation.retrieval --retriever compare --rerank --split held-out

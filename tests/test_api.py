@@ -73,10 +73,14 @@ class AnswerAPITests(unittest.TestCase):
     def test_errors_release_the_slot_without_exposing_internal_details(self):
         self.infer.side_effect = [ContextLimitError("internal"), ValueError("internal"),
                                   withheld("model_reported_unknown")]
-        for status in (422, 500, 200):
-            response = self.ask()
-            self.assertEqual(response.status_code, status)
-            self.assertNotIn("internal", response.text)
+        with self.assertLogs("policy.api", level="ERROR") as logs:
+            for status in (422, 500, 200):
+                response = self.ask()
+                self.assertEqual(response.status_code, status)
+                self.assertNotIn("internal", response.text)
+        self.assertEqual(len(logs.output), 1)
+        self.assertIn("ValueError", logs.output[0])
+        self.assertNotIn("internal", logs.output[0])
 
     def test_busy_worker_rejects_an_overlap_and_keeps_health_responsive(self):
         entered, release = Event(), Event()

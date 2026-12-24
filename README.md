@@ -57,7 +57,8 @@ the bundled library, and a Redis worker indexes uploads in the background.
 | Development | 13 of 16 | 5 of 5 |
 | Held-out | 12 of 16 | 4 of 4 |
 
-The set is small and synthetic, so read this as a regression check rather than a
+The set is small and synthetic, and the held-out questions have been inspected
+during development, so read this as a regression check rather than a
 quality guarantee. [Evaluation](docs/evaluation.md) covers the method, retrieval
 scores and limits.
 

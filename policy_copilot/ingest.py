@@ -14,7 +14,9 @@ MAX_CHARS = 600
 
 
 SENTENCE_END = re.compile(r"""[.!?]["')\]\u00bb\u201d\u2019]*(?=\s)""")
-LIST_MARKER = re.compile(r"\s*\d+\.")
+# Clause numbers and list markers that start a line: "2.", "1.9.", "a.", "- 3.", "Section 4."
+LIST_MARKER = re.compile(
+    r"\s*(?:[-*+>]\s+)*(?:(?:section|article|clause|rule)\s+)?(?:\d+(?:\.\d+)*|[a-z]|[ivxlc]+)\.", re.I)
 
 
 def split_point(text, start, limit):
@@ -24,8 +26,9 @@ def split_point(text, start, limit):
         return paragraph
     sentence = None
     for match in SENTENCE_END.finditer(text, start, limit + 1):
-        line_start = text.rfind("\n", 0, match.end()) + 1
-        # The period in a numbered list marker such as "2." does not end a sentence.
+        # A chunk never starts inside a line marker, so searching back to its start is enough.
+        line_start = max(start, text.rfind("\n", start, match.end()) + 1)
+        # The period in a marker such as "2." does not end a sentence.
         if match.end() <= limit and not LIST_MARKER.fullmatch(text, line_start, match.end()):
             sentence = match.end()
     if sentence is not None:
