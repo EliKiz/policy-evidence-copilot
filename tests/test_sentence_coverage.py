@@ -1,7 +1,7 @@
 import unittest
 
-from benchmark_retrieval import load_dataset
-from sentence_coverage import audit, check_development
+from evaluation.retrieval import load_dataset
+from evaluation.coverage import audit, check_development
 
 
 def fixture(split="development"):

@@ -2,23 +2,23 @@ name: Dense retrieval benchmark
 on:
   pull_request:
     paths:
-      - 'benchmark_retrieval.py'
-      - 'dense_retrieval.py'
-      - 'reranking.py'
-      - 'requirements-embeddings.txt'
-      - 'retrieval_metrics.py'
-      - 'copilot.py'
+      - 'evaluation/retrieval.py'
+      - 'evaluation/metrics.py'
+      - 'policy_copilot/lexical.py'
+      - 'policy_copilot/dense_retrieval.py'
+      - 'policy_copilot/reranking.py'
+      - 'requirements/embeddings.txt'
       - 'data/retrieval_v1/**'
       - '.github/workflows/dense-benchmark.yml'
   push:
     branches: [master]
     paths:
-      - 'benchmark_retrieval.py'
-      - 'dense_retrieval.py'
-      - 'reranking.py'
-      - 'requirements-embeddings.txt'
-      - 'retrieval_metrics.py'
-      - 'copilot.py'
+      - 'evaluation/retrieval.py'
+      - 'evaluation/metrics.py'
+      - 'policy_copilot/lexical.py'
+      - 'policy_copilot/dense_retrieval.py'
+      - 'policy_copilot/reranking.py'
+      - 'requirements/embeddings.txt'
       - 'data/retrieval_v1/**'
       - '.github/workflows/dense-benchmark.yml'
 
@@ -46,13 +46,13 @@ jobs:
       - name: Install CPU inference dependencies
         run: |
           python -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.10.0
-          python -m pip install -r requirements-embeddings.txt
+          python -m pip install -r requirements/embeddings.txt
       - name: Compare lexical, dense, and reranked retrieval
         env:
           QUERY_SPLIT: ${{ matrix.split }}
           HF_HOME: ${{ runner.temp }}/hf
         run: |
-          python benchmark_retrieval.py --retriever compare --rerank --split "$QUERY_SPLIT" > "$RUNNER_TEMP/retrieval-comparison.json"
+          python -m evaluation.retrieval --retriever compare --rerank --split "$QUERY_SPLIT" > "$RUNNER_TEMP/retrieval-comparison.json"
           python - "$RUNNER_TEMP/retrieval-comparison.json" <<'PY'
           import json
           from pathlib import Path

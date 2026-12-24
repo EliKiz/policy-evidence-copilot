@@ -13,19 +13,16 @@ RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 \
     && useradd --create-home --uid 10001 rag \
     && install -d -o rag -g rag /home/rag/models /app/.rag-cache
 
-COPY requirements-embeddings.txt requirements-api.txt requirements-pdf.txt ./
+COPY requirements ./requirements
 RUN python -m pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch==2.10.0 \
-    && python -m pip install --no-cache-dir -r requirements-embeddings.txt -r requirements-api.txt -r requirements-pdf.txt \
+    && python -m pip install --no-cache-dir -r requirements/embeddings.txt -r requirements/api.txt -r requirements/pdf.txt \
     && python -m pip check
 
-COPY vector_store.py benchmark_vectors.py benchmark_retrieval.py retrieval_metrics.py ./
-COPY data/retrieval_v1/queries.json data/retrieval_v1/held_out.json ./data/retrieval_v1/
-COPY api.py copilot.py dense_retrieval.py ingest.py model_answers.py reranking.py web_library.py indexing.py ./
-COPY web/index.html web/app.css web/app.js ./web/
-COPY data/retrieval_v1/corpus.json ./data/retrieval_v1/corpus.json
+COPY data ./data
+COPY policy_copilot ./policy_copilot
 
 USER rag
 EXPOSE 8000
 HEALTHCHECK --interval=10s --timeout=5s --start-period=10m --retries=3 \
     CMD ["python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health', timeout=3).close()"]
-CMD ["python", "-m", "uvicorn", "api:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]
+CMD ["python", "-m", "uvicorn", "policy_copilot.api:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]

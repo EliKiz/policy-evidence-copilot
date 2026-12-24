@@ -4,8 +4,8 @@ import argparse
 import json
 from pathlib import Path
 
-from benchmark_retrieval import load_dataset
-from model_answers import MODEL_ID, REVISION, PolicyQA
+from evaluation.retrieval import load_dataset
+from policy_copilot.model_answers import MODEL_ID, REVISION, PolicyQA
 
 
 def evaluate_answers(labels, qa):

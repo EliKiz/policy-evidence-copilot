@@ -1,13 +1,13 @@
 import unittest
 from unittest.mock import Mock, patch
 
-from benchmark_vectors import require_parity
-from dense_retrieval import DenseRetriever
-from vector_store import QdrantIndex
+from evaluation.qdrant_parity import require_parity
+from policy_copilot.dense_retrieval import DenseRetriever
+from policy_copilot.vector_store import QdrantIndex
 
 
 class VectorStoreTests(unittest.TestCase):
-    @patch("vector_store.request")
+    @patch("policy_copilot.vector_store.request")
     def test_exact_lookup_maps_ids_and_replays_the_index(self, request):
         encoder = Mock(dimensions=2, identity={"id": "test"})
         encoder.encode.side_effect = [[[1, 0], [0, 1]], [[0, 1]]]

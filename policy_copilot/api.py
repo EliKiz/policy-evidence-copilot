@@ -18,9 +18,9 @@ from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import Headers, UploadFile
 
-from model_answers import CORPUS, ContextLimitError, PolicyQA
-from indexing import IndexJobs, redis_client
-from web_library import (
+from policy_copilot.model_answers import CORPUS, ContextLimitError, PolicyQA
+from policy_copilot.indexing import IndexJobs, redis_client
+from policy_copilot.web_library import (
     MAX_BODY_BYTES, MAX_FILE_BYTES, MAX_FILES, build_library, initial_library, log_failure,
     validate_names,
 )

@@ -6,11 +6,11 @@ from pathlib import Path
 from statistics import fmean
 from time import perf_counter
 
-from copilot import Retriever
-from retrieval_metrics import ranking_metrics, summarize_rankings
+from policy_copilot.lexical import Retriever
+from evaluation.metrics import ranking_metrics, summarize_rankings
 
 
-DATASET = Path(__file__).resolve().parent / "data" / "retrieval_v1"
+DATASET = Path(__file__).resolve().parents[1] / "data" / "retrieval_v1"
 
 
 def has_nonempty_strings(entry, fields):
@@ -70,7 +70,7 @@ def evaluate_methods(directory, methods, *, cache_path=None, rerank=False, split
         if method == "lexical":
             retriever = Retriever(corpus["passages"])
         elif method == "dense":
-            from dense_retrieval import DenseRetriever, MiniLMEncoder
+            from policy_copilot.dense_retrieval import DenseRetriever, MiniLMEncoder
 
             retriever = DenseRetriever(corpus["passages"], MiniLMEncoder(), cache_path)
         else:
@@ -88,7 +88,7 @@ def evaluate_methods(directory, methods, *, cache_path=None, rerank=False, split
         reports[method] = report
 
         if method == "dense" and rerank:
-            from reranking import MiniLMReranker, rerank_hits
+            from policy_copilot.reranking import MiniLMReranker, rerank_hits
 
             scorer = MiniLMReranker()
             reranked, reranking_times = timed_rankings(

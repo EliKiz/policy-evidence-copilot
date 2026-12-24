@@ -1,6 +1,6 @@
 import unittest
 
-from retrieval_metrics import ranking_metrics, summarize_rankings
+from evaluation.metrics import ranking_metrics, summarize_rankings
 
 
 class RankingMetricsTests(unittest.TestCase):

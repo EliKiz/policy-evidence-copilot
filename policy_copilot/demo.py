@@ -4,9 +4,8 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from benchmark_retrieval import load_dataset
-from ingest import ingest
-from model_answers import NO_ANSWER, PolicyQA
+from policy_copilot.ingest import ingest
+from policy_copilot.model_answers import CORPUS, NO_ANSWER, PolicyQA
 
 
 def verify_answer(result, source_file):
@@ -22,7 +21,8 @@ def verify_answer(result, source_file):
 
 
 def run_demo():
-    corpus, labels = load_dataset(split="development")
+    corpus = json.loads(CORPUS.read_text(encoding="utf-8"))
+    labels = json.loads(CORPUS.with_name("queries.json").read_text(encoding="utf-8"))
     questions = {row["id"]: row for row in labels["queries"]}
     with TemporaryDirectory() as directory:
         root = Path(directory)

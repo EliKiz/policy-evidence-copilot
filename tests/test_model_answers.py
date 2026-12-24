@@ -2,9 +2,9 @@ import json
 import unittest
 from unittest.mock import Mock, patch
 
-from copilot import Hit
-from evaluate_answers import evaluate_answers, main
-from model_answers import CHECK, CHECK_PASSAGE, SELECT, PolicyQA, answer_from_evidence
+from policy_copilot.lexical import Hit
+from evaluation.answers import evaluate_answers, main
+from policy_copilot.model_answers import CHECK, CHECK_PASSAGE, SELECT, PolicyQA, answer_from_evidence
 
 
 class CitedAnswerTests(unittest.TestCase):
@@ -116,7 +116,7 @@ class CitedAnswerTests(unittest.TestCase):
         for args, split, count, prefix in [
             ([], "development", 21, "q"), (["--split", "held-out"], "held-out", 20, "h"),
         ]:
-            with self.subTest(split=split), patch("evaluate_answers.PolicyQA") as qa, patch("builtins.print") as output:
+            with self.subTest(split=split), patch("evaluation.answers.PolicyQA") as qa, patch("builtins.print") as output:
                 qa.return_value.answer.return_value = {"status": "abstained", "citations": []}
                 main(args)
                 report = json.loads(output.call_args.args[0])

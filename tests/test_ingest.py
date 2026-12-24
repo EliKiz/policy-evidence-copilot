@@ -4,8 +4,8 @@ import tempfile
 import time
 import unittest
 
-from copilot import Retriever
-from ingest import MAX_CHARS, build_corpus, chunks, ingest
+from policy_copilot.lexical import Retriever
+from policy_copilot.ingest import MAX_CHARS, build_corpus, chunks, ingest
 
 
 class IngestionTests(unittest.TestCase):

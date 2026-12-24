@@ -9,20 +9,11 @@ on:
       - 'tests/compose_smoke.py'
       - 'tests/browser_smoke.py'
       - 'tests/test_indexing.py'
-      - 'web/**'
-      - 'web_library.py'
-      - 'indexing.py'
-      - 'vector_store.py'
-      - 'benchmark_vectors.py'
-      - 'benchmark_retrieval.py'
-      - 'retrieval_metrics.py'
-      - 'api.py'
-      - 'copilot.py'
-      - 'dense_retrieval.py'
-      - 'ingest.py'
-      - 'model_answers.py'
-      - 'reranking.py'
-      - 'requirements-*.txt'
+      - 'policy_copilot/**'
+      - 'evaluation/qdrant_parity.py'
+      - 'evaluation/retrieval.py'
+      - 'evaluation/metrics.py'
+      - 'requirements/**'
       - 'data/retrieval_v1/**'
 
 permissions:
@@ -78,12 +69,15 @@ jobs:
           assert result["citations"] == [{"source": "library.txt#L1-C0", "quote": "The library opens at noon on Sundays."}]
           PYTHON
       - name: Compare identical MiniLM vectors
-        run: docker compose run --rm -T --no-deps api python benchmark_vectors.py
+        run: >-
+          docker compose run --rm -T --no-deps
+          -v "$PWD/evaluation:/app/evaluation:ro" -v "$PWD/data:/app/data:ro"
+          api python -m evaluation.qdrant_parity
       - name: Ingest a read-only text file and recreate the service
         run: |
           mkdir -p .rag-cache
           printf '%s\n' 'The library opens at noon on Sundays.' > .rag-cache/library.txt
-          docker compose run --rm -T -v "$PWD/.rag-cache/library.txt:/library.txt:ro" api python ingest.py /library.txt
+          docker compose run --rm -T -v "$PWD/.rag-cache/library.txt:/library.txt:ro" api python -m policy_copilot.ingest /library.txt
           POLICY_CORPUS=.rag-cache/local-corpus.json docker compose up --force-recreate --wait --wait-timeout 900
           python3 tests/compose_smoke.py --local
       - name: Show service logs on failure
