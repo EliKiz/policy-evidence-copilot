@@ -14,8 +14,6 @@ on:
       - 'requirements-api-test.txt'
       - 'ingest.py'
       - 'evaluate_answers.py'
-      - 'replay_refusals.py'
-      - 'tests/test_replay_refusals.py'
       - 'sentence_coverage.py'
       - 'tests/test_sentence_coverage.py'
       - 'data/required_sentences_v1.json'
@@ -38,8 +36,6 @@ on:
       - 'requirements-api-test.txt'
       - 'ingest.py'
       - 'evaluate_answers.py'
-      - 'replay_refusals.py'
-      - 'tests/test_replay_refusals.py'
       - 'sentence_coverage.py'
       - 'tests/test_sentence_coverage.py'
       - 'data/required_sentences_v1.json'
@@ -83,7 +79,7 @@ jobs:
           RUN_MODEL_API_TESTS: '1'
         run: python -m unittest discover -s tests -p test_api.py -v
       - name: Evaluate cited answers on Riverglass
-        run: python evaluate_answers.py --split "${{ matrix.split }}" --output "$RUNNER_TEMP/answer-report.json" --replay-output "$RUNNER_TEMP/replay.json"
+        run: python evaluate_answers.py --split "${{ matrix.split }}" --output "$RUNNER_TEMP/answer-report.json"
       - name: Audit displayed evidence
         run: python sentence_coverage.py "$RUNNER_TEMP/answer-report.json" > "$RUNNER_TEMP/coverage.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -92,7 +88,6 @@ jobs:
           path: |
             ${{ runner.temp }}/answer-report.json
             ${{ runner.temp }}/coverage.json
-            ${{ runner.temp }}/replay.json
           if-no-files-found: error
       - name: Check answer and abstention regressions
         if: matrix.split == 'development'

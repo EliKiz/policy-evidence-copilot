@@ -131,13 +131,6 @@ unset selects Riverglass again.
 
 ## Compare local search and Qdrant
 
-See the [scale benchmark](SCALE.md) for Python, NumPy, Qdrant exact
-search and HNSW on 1,000 to 100,000 synthetic passages.
-In the [measured runs](SCALE.md#measured-results), NumPy had the lowest
-median among exact methods at 1k and 10k. At 100k, exact Qdrant was
-faster and found a relevant passage for every answerable held-out query.
-HNSW at ef=256 found one for only two of those 16 queries.
-
 Compose uses a private Qdrant service for exact cosine search. Only vectors
 and numeric IDs go to Qdrant. The indexing worker receives uploaded documents
 through Redis as described above.
@@ -260,10 +253,7 @@ by both retrieval stages. An English heuristic skips common compound requests
 because the extra prompt can accept partial evidence. It cannot detect every
 compound question. Only an explicit YES releases the complete cited passage.
 This adds at most one model call and never retries an empty selection or a
-malformed verdict. Run `python prompt_probe.py` to inspect the prompt in
-isolation on development passages and synthetic negative controls, including
-a partial answer. The historical Q4 benchmark uses frozen reranked hits
-without the dense first result, so the extra check stays off there. Qwen can
+malformed verdict. Qwen can
 still misjudge relevance or omit details. If the selector finds no answer or the verifier rejects a selection, the user sees an explicit insufficient-evidence message. The report distinguishes these outcomes as `abstained` and `rejected`.
 After a successful full-passage retry with two sources and a simple request,
 Qwen checks each full passage separately. If exactly one gets YES and the
@@ -354,25 +344,6 @@ card renewal policy could never answer the phone-number question.
 Presence of all required sentences alone does not establish that a refusal
 was a verifier error. Review `extra_sources` and the original question too.
 
-### Replay refusals on one passage
-
-Run `python evaluate_answers.py --split development --output answer-report.json --replay-output replay.json`
-or select `--split held-out`. CI includes `replay.json` alongside the original
-report and sentence audit. The experiment leaves application responses and
-the development checks unchanged.
-
-For each abstention or rejected draft, run the same selector and verifier
-on just the first dense hit and separately on the first reranked hit.
-Identical leaders share one trial. The extra ranking-agreement check is off
-because each trial has only one ranking. Already answered and malformed
-outputs are skipped. Labels are used only for scoring.
-
-A complete replay must contain all required sentences and exactly the
-labeled sources. A single passage cannot meet a multi-source requirement.
-Inspect source mismatches, partial answers and false answers on questions
-without evidence before considering any change to the application.
-The two methods are paired comparisons. Do not add their recovery counts.
-
 ### Ask about local files
 
 After installing the dependencies above, try this synthetic example from
@@ -441,19 +412,6 @@ exact source sets in both runs. The system withheld answers on all nine
 questions without evidence across both splits. This small development gain
 does not establish an improvement on new questions.
 
-## Offline lexical baseline
-
-A dependency-free Python CLI retrieves exact policy excerpts with stable source IDs. It returns no evidence when no token matches. It does **not** generate answers, call an LLM, implement a complete RAG system, or determine eligibility. A shared word can still retrieve irrelevant evidence; this is a baseline to measure and improve, not a banking product.
-
-Requires Python 3.11 or newer. From this directory:
-
-```sh
-python3 copilot.py "proof of address"
-python3 -m unittest discover -s tests -v
-```
-
-Example: the first excerpt for `proof of address` is `synthetic/identity/v1#1`. All data is bundled; no credentials or network needed.
-
 ## Design
 
 Question -> lowercase tokenization -> weighted lexical ranking -> exact excerpts + source IDs.
@@ -478,8 +436,6 @@ criteria are met.
 Use short branches, implement one acceptance criterion, run tests, inspect the diff, and commit meaningful changes. CI runs tests on push and pull requests. Document AI assistance. Address Claude findings and wait for `Claude approval`, `Claude review` and CI on the final commit before merging. Public code, documentation, commits, and reviews use English.
 
 ## Evaluation
-
-Run `python3 evaluate.py`. The five development cases report Hit@5, Recall@5, MRR@5, and candidate recall at 20, plus the original top-three regression and false evidence checks. The corpus has three chunks, so top-five scores are only a smoke check.
 
 Run `python3 benchmark_retrieval.py` for the expanded development fixture.
 The [Riverglass dataset](data/retrieval_v1/) contains 30 fictional policy
@@ -676,55 +632,3 @@ push to this repository or merge: only people with write access can.
 
 Run the reviewer's tests with the rest of the suite:
 `python3 -m unittest discover -s tests -v`.
-
-## Compare Qwen sizes on CPU
-
-Run the Qwen CPU comparison workflow or use its Linux installation steps
-and run `python benchmark_qwen.py`. The script downloads the pinned
-[1.5B](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF) and
-[7B](https://huggingface.co/Qwen/Qwen2.5-7B-Instruct-GGUF) Q4_K_M weights.
-Both models receive the same five reranked passages per question, with an
-input digest in each report. The 21 development and 20 held-out questions
-are reported separately in `.rag-cache/qwen-*.json`.
-
-Each model runs in a fresh process on the same machine with three CPU
-threads, greedy decoding and one untimed warm-up. Latency includes sentence
-selection, verification and any full-passage retry. It excludes loading and
-shared retrieval. Peak RSS covers the entire answer process, including load
-and warm-up. Exact source matches require all and only the labeled sources.
-Inspect the returned sentences for missing facts even on a match. A single
-pass gives descriptive timings. Quantized results are separate from the
-default float32 API evaluation.
-
-### Where model size changed the outcome
-
-In the [three-thread Xeon 8573C run](https://github.com/EliKiz/policy-evidence-copilot/actions/runs/50255179058),
-7B returned the exact source set on 10 of 16 answerable held-out questions,
-compared with 5 for 1.5B. The paired results show which model matched all
-and only the expected sources. A refusal on an answerable question counts
-as a miss. Questions without evidence are scored separately.
-
-| Answerable questions | Both exact | Only 1.5B | Only 7B | Neither |
-|---|---:|---:|---:|---:|
-| Development (16) | 3 | 1 | 6 | 6 |
-| Held-out (16) | 4 | 1 | 6 | 5 |
-
-On the [held-out questions](data/retrieval_v1/held_out.json), only 7B
-matched on `h03`, `h05`, `h09`, `h12`, `h13` and `h14`. For example, on
-`h05` both answers covered the renewal order and destruction of the expired
-card. The smaller model also included instructions for unrelated scenarios
-such as theft. On `h04` only 1.5B answered with the relevant policy for a
-pending merchant hold. The 7B verifier rejected its draft. Both models
-declined all four held-out and all five development questions without
-evidence. These counts measure source selection, not factual completeness.
-
-| Model | Mean across 41 questions | Median | P95 | Peak RSS |
-|---|---:|---:|---:|---:|
-| 1.5B | 15.65 s | 13.77 s | 23.89 s | 1.91 GiB |
-| 7B | 32.97 s | 35.04 s | 49.15 s | 7.64 GiB |
-
-Run `python compare_qwen_reports.py` after the benchmark, or pass the
-directory containing both extracted JSON reports as the first argument.
-The command checks the shared input digest, pinned models and question
-labels before pairing cases by split and ID. Each outcome lists 1.5B first,
-then 7B. A mismatch means an answer cited a different source set.
