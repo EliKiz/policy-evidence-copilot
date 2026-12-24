@@ -392,9 +392,9 @@ ignored `.rag-cache/` directory. Changed passages invalidate the embedding
 cache the next time you ask a question.
 
 Chunks contain at most 600 characters. They end at a paragraph break where
-possible, then at the end of a sentence, a line or a word. A sentence is split
-only when it exceeds the limit itself. Sentence ends are found by punctuation,
-so an abbreviation such as `Dr.` can also end a chunk. Chunks do not overlap.
+possible, then at the end of a sentence, a line or a word. Sentence ends are found
+by punctuation followed by a space, so an abbreviation such as `Dr.` can also end
+a chunk, and unusual endings can be missed. Chunks do not overlap.
 A citation such as
 `library.txt#L1-C0` identifies the URL-escaped filename, one-based starting
 line and zero-based character offset from the start of the file after BOM
