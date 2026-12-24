@@ -3,6 +3,8 @@
 Ask questions about policy documents and get answers made only of exact quotes,
 each with its source. When the documents do not contain the answer, it says so.
 
+![A question about a misplaced debit card answered with two quoted sentences and their source](docs/images/answer.png)
+
 ## Why
 
 A language model that paraphrases a policy can change its meaning. Here the model
@@ -24,7 +26,7 @@ Open <http://127.0.0.1:8000> and try both:
 - *I misplaced my debit card at home. Can I turn off spending and switch it back on?*
   is answered with a citation.
 - *What monthly fee will I pay for international card purchases?*
-  is refused, because no document mentions the fee.
+  is [refused](docs/images/refusal.png), because no document mentions the fee.
 
 You can also upload your own PDF, Markdown or text files. Stop with
 `docker compose down`.
