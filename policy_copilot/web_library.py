@@ -12,7 +12,7 @@ from urllib.parse import quote, unquote
 from unicodedata import normalize
 from uuid import uuid4
 
-from ingest import chunks
+from policy_copilot.ingest import chunks
 
 MAX_FILES = 10
 MAX_FILE_BYTES = 5 * 1024 * 1024

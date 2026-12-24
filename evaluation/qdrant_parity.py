@@ -4,9 +4,9 @@ import json
 from statistics import fmean, median
 from time import perf_counter_ns
 
-from benchmark_retrieval import build_report, load_dataset
-from dense_retrieval import DenseRetriever, MiniLMEncoder
-from vector_store import QdrantIndex
+from evaluation.retrieval import build_report, load_dataset
+from policy_copilot.dense_retrieval import DenseRetriever, MiniLMEncoder
+from policy_copilot.vector_store import QdrantIndex
 
 
 def require_parity(queries, scan, qdrant):

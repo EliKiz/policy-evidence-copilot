@@ -7,9 +7,9 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock, patch
 
-from copilot import Retriever
-from ingest import MAX_CHARS, build_corpus, ingest
-from model_answers import answer_from_evidence
+from policy_copilot.lexical import Retriever
+from policy_copilot.ingest import MAX_CHARS, build_corpus, ingest
+from policy_copilot.model_answers import answer_from_evidence
 
 
 def write_pdf(path, texts, *, encrypted=False):
@@ -44,11 +44,11 @@ class OptionalReaderTests(unittest.TestCase):
         with TemporaryDirectory() as directory, patch.dict("sys.modules", {"pypdf": None}):
             path = Path(directory) / "guide.pdf"
             path.touch()
-            with self.assertRaisesRegex(ValueError, "requirements-pdf.txt"):
+            with self.assertRaisesRegex(ValueError, "requirements/pdf.txt"):
                 build_corpus([path])
 
 
-@unittest.skipUnless(find_spec("pypdf"), "Install requirements-pdf.txt for PDF integration tests")
+@unittest.skipUnless(find_spec("pypdf"), "Install requirements/pdf.txt for PDF integration tests")
 class PDFIngestionTests(unittest.TestCase):
     def setUp(self):
         directory = TemporaryDirectory()

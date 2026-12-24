@@ -20,6 +20,6 @@ branch. Violations are blocking unless marked important.
 6. Important: the core CLI uses only the Python 3.11+ standard library. A new
    runtime dependency needs a stated reason.
 7. Important: documentation must not present development fixtures as a
-   held-out benchmark. Reported metrics must match what `evaluate.py` or
-   `benchmark_retrieval.py` computes.
+   held-out benchmark. Reported metrics must match what the
+   `evaluation` package computes.
 8. Important: public code, documentation and commit messages are in English.

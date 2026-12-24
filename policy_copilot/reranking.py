@@ -14,7 +14,7 @@ class MiniLMReranker:
         try:
             from sentence_transformers import CrossEncoder
         except ImportError as error:
-            raise RuntimeError("Install the optional requirements-embeddings.txt dependencies") from error
+            raise RuntimeError("Install the optional requirements/embeddings.txt dependencies") from error
         self.model = CrossEncoder(
             MODEL_ID,
             revision=MODEL_REVISION,

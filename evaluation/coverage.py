@@ -5,10 +5,10 @@ import json
 from pathlib import Path
 import re
 
-from benchmark_retrieval import load_dataset
+from evaluation.retrieval import load_dataset
 
 
-LABELS = Path(__file__).parent / "data/required_sentences_v1.json"
+LABELS = Path(__file__).resolve().parents[1] / "data/required_sentences_v1.json"
 
 
 def sentences(text):

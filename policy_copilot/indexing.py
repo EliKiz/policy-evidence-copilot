@@ -1,4 +1,4 @@
-"""Redis-backed document indexing for the local demo. Run with python indexing.py."""
+"""Redis-backed document indexing for the local demo. Run with python -m policy_copilot.indexing."""
 
 import base64
 import json
@@ -11,9 +11,9 @@ import time
 from urllib.parse import quote
 from uuid import uuid4
 
-from dense_retrieval import MiniLMEncoder, unit_vectors
-from ingest import MAX_CHARS
-from web_library import (
+from policy_copilot.dense_retrieval import MiniLMEncoder, unit_vectors
+from policy_copilot.ingest import MAX_CHARS
+from policy_copilot.web_library import (
     MAX_BODY_BYTES, MAX_PASSAGES, log_failure, make_library, parse_uploads, persist_library,
     validate_names,
 )

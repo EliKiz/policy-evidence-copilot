@@ -6,7 +6,7 @@ import time
 from urllib.error import URLError
 from urllib.request import Request, urlopen
 
-from copilot import Hit
+from policy_copilot.lexical import Hit
 
 
 def request(path, body=None, method="GET"):

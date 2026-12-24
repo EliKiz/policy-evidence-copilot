@@ -8,8 +8,8 @@ from threading import Event
 import unittest
 from unittest.mock import patch
 
-from benchmark_retrieval import load_dataset
-from model_answers import CORPUS, ContextLimitError, NO_ANSWER, check_passage, withheld
+from evaluation.retrieval import load_dataset
+from policy_copilot.model_answers import CORPUS, ContextLimitError, NO_ANSWER, check_passage, withheld
 
 
 RUN_MODELS = os.environ.get("RUN_MODEL_API_TESTS") == "1"
@@ -17,10 +17,10 @@ HAS_API = all(find_spec(package) for package in ("fastapi", "httpx"))
 if HAS_API or RUN_MODELS:
     from fastapi.testclient import TestClient
 
-    from api import app
+    from policy_copilot.api import app
 
 
-@unittest.skipUnless(HAS_API, "Install requirements-api-test.txt")
+@unittest.skipUnless(HAS_API, "Install requirements/api-test.txt")
 class AnswerAPITests(unittest.TestCase):
     def setUp(self):
         root = Path(self.enterContext(TemporaryDirectory()))
@@ -28,7 +28,7 @@ class AnswerAPITests(unittest.TestCase):
         self.passages = [{"id": "library#1", "text": "The library opens at noon."}]
         path.write_text(json.dumps({"passages": self.passages}), encoding="utf-8")
         self.enterContext(patch.dict(os.environ, POLICY_CORPUS=str(path)))
-        self.factory = self.enterContext(patch("api.PolicyQA"))
+        self.factory = self.enterContext(patch("policy_copilot.api.PolicyQA"))
         self.infer = self.factory.return_value.answer
         self.client = self.enterContext(TestClient(app, raise_server_exceptions=False))
 
