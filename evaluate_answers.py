@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import sys
 from pathlib import Path
 
 from benchmark_retrieval import load_dataset
@@ -45,14 +46,24 @@ def evaluate_answers(labels, qa):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path)
+    parser.add_argument("--replay-output", type=Path, help="Separate single-passage refusal experiment")
     parser.add_argument("--split", choices=("development", "held-out"), default="development")
     args = parser.parse_args(argv)
+    if args.output and args.replay_output and args.output.resolve() == args.replay_output.resolve():
+        parser.error("Use a separate path for replay output")
     corpus, labels = load_dataset(split=args.split)
-    report = evaluate_answers(labels, PolicyQA(corpus["passages"]))
+    qa = PolicyQA(corpus["passages"])
+    report = evaluate_answers(labels, qa)
     output = json.dumps(report, indent=2)
     if args.output:
         args.output.write_text(output + "\n", encoding="utf-8")
     print(output)
+    if args.replay_output:
+        from replay_refusals import replay
+
+        trial = replay(report, corpus["passages"], qa.model)
+        args.replay_output.write_text(json.dumps(trial, indent=2) + "\n", encoding="utf-8")
+        print("Refusal replay", json.dumps(trial), file=sys.stderr)
 
 
 if __name__ == "__main__":
