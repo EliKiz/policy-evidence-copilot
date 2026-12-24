@@ -76,11 +76,25 @@ class NumberDiffTests(unittest.TestCase):
         binary = {"filename": "logo.png", "additions": 0, "deletions": 0, "changes": 4, "status": "modified"}
         truncated = patch_file("big.json", "@@ -1 +1 @@\n+x", 900, 0)
         rename = {"filename": "new.py", "previous_filename": "old.py", "additions": 0, "deletions": 0,
-                  "changes": 0, "status": "renamed"}
+                  "changes": 0, "status": "renamed", "identical": True}
         diff = review.number_diff([binary, truncated, rename])
         self.assertEqual(diff.unreviewable, ["logo.png", "big.json"])
         self.assertEqual(diff.unchanged, ["new.py"])
         self.assertEqual(diff.paths, [])
+
+    def test_only_documentation_images_may_skip_text_review(self):
+        def entry(filename, **extra):
+            return {"filename": filename, "additions": 0, "deletions": 0, "changes": 0, "status": "added", **extra}
+
+        allowed = ["docs/images/answer.png", "docs/images/a.JPEG"]
+        blocked = ["tool.bin", "web/logo.png", "docs/images/run.exe", "docs/images/x/a.png", "docs/images/a.png.so",
+                   "a/docs/images/a.png"]
+        diff = review.number_diff([entry(name) for name in allowed + blocked] + [
+            entry("docs/images/moved.png", status="renamed", previous_filename="tool.bin"),
+            entry("pkg/__init__.py", sha=review.EMPTY_BLOB)])
+        self.assertEqual(diff.images, allowed)
+        self.assertEqual(diff.unreviewable, blocked + ["docs/images/moved.png"])
+        self.assertEqual(diff.unchanged, ["pkg/__init__.py"])
 
     def test_removed_file_is_shown_without_anchors(self):
         diff = review.number_diff([patch_file("gone.py", "@@ -1,2 +0,0 @@\n-a\n-b", 0, 2, status="removed")])
@@ -652,6 +666,42 @@ class FlowTests(unittest.TestCase):
         self.assertIn("\n-line 50\n", prompt)
         self.assertIn('diff was computed from the file contents at the merge base and the head commit: "big.py"',
                       prompt)
+
+    def test_rename_passes_only_when_the_contents_are_identical(self):
+        def entry(filename, **extra):
+            return {"filename": filename, "additions": 0, "deletions": 0, "changes": 0, "status": "renamed", **extra}
+
+        gh = FakeGitHub(files=self.files() + [
+            entry("new.py", previous_filename="old.py"), entry("new.bin", previous_filename="old.bin"),
+            entry("data.bin", status="modified"), entry("gone.py", previous_filename="missing.py")],
+            contents={f"old.py@{BASE}": "same", f"new.py@{HEAD}": "same", f"old.bin@{BASE}": "a",
+                      f"new.bin@{HEAD}": "b", f"data.bin@{BASE}": "a", f"data.bin@{HEAD}": "b"})
+        self.assertEqual(review.prepare(make_context(gh), self.out, NOW), "review")
+        plan = json.loads((self.out / "plan.json").read_text())
+        self.assertEqual(plan["unreviewable"], ["new.bin", "data.bin", "gone.py"])
+        self.assertIn('without text changes: "new.py"', (self.out / "prompt.txt").read_text())
+
+    def test_image_only_pull_request_can_pass_and_names_the_images(self):
+        gh = FakeGitHub(files=[{"filename": "docs/images/answer.png", "additions": 0, "deletions": 0,
+                                "changes": 0, "status": "added"}])
+        ctx = make_context(gh)
+        self.assertEqual(review.prepare(ctx, self.out, NOW), "review")
+        self.assertIn('"docs/images/answer.png"', (self.out / "prompt.txt").read_text())
+        plan = json.loads((self.out / "plan.json").read_text())
+        raw = {"summary": "An image.", "prior": [], "findings": []}
+        self.assertEqual(review.publish(ctx, mode="review", head=HEAD, plan=plan, raw=raw, review_ok=True),
+                         "success")
+        self.assertIn("Images not inspected", gh.summary)
+        self.assertIn("answer.png", gh.summary)
+
+    def test_binary_reported_without_changes_fails_the_gate(self):
+        gh = FakeGitHub(files=[{"filename": "tool.bin", "additions": 0, "deletions": 0, "changes": 0,
+                                "status": "added"}])
+        ctx = make_context(gh)
+        self.assertEqual(review.prepare(ctx, self.out, NOW), "verdict")
+        self.assertEqual(review.publish(ctx, mode="verdict", head=HEAD, plan=None, raw=None, review_ok=False),
+                         "failure")
+        self.assertEqual(gh.statuses[-1]["description"], "1 changed file not reviewed")
 
     def test_rejected_review_falls_back_to_single_comments(self):
         gh = FakeGitHub(files=self.files(), contents={})

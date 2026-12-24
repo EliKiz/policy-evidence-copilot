@@ -74,7 +74,9 @@ author, commit, verdict marker and latest decision before setting both
 `Claude review` and `Claude approval` to success. Open findings of either
 severity, failed reviews and changed files that could not be reviewed as text
 (binary files, files over 1 MB, or a diff that would not fit) prevent
-approval. A finding about the pull request as a whole, or about a file it does
+approval. PNG, JPEG, GIF and WebP files directly in `docs/images/` are the
+exception: they do not block, and the summary lists them so that a person looks
+at them before merging. A finding about the pull request as a whole, or about a file it does
 not change or deletes, is posted as a thread on the first changed file that
 still exists, so it blocks like any other finding and a maintainer can dismiss
 it the same way. A refresh can verify an existing approval only. Run a fresh review

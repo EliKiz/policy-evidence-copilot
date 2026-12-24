@@ -49,6 +49,9 @@ STATE_RE = re.compile(r"<!-- claude-review-state:([A-Za-z0-9+/=]*) -->")
 FINDING_RE = re.compile(r"\A<!-- claude-finding severity=(blocking|important) -->\s*")
 LABEL_RE = re.compile(r"\A\*\*(?:Blocking|Important):\*\*\s*")
 HUNK_RE = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
+# Images shown in the documentation. The model cannot see them, so they are named in the summary for a person.
+DOC_IMAGE_RE = re.compile(r"docs/images/[^/]+\.(?:png|jpe?g|gif|webp)", re.I)
+EMPTY_BLOB = "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391"
 MODEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 SUMMARY_AUTHOR = "github-actions[bot]"
 BOT_LOGINS = frozenset({"github-actions", "github-actions[bot]"})
@@ -157,6 +160,7 @@ class Diff:
     unreviewable: list[str]  # changed files without a complete text patch
     unchanged: list[str]  # renames and mode changes without text changes
     rebuilt: list[str] = dataclasses.field(default_factory=list)  # diffs computed from file contents
+    images: list[str] = dataclasses.field(default_factory=list)  # documentation images, not inspected
 
 
 def patch_is_complete(file: dict) -> bool:
@@ -169,6 +173,11 @@ def patch_is_complete(file: dict) -> bool:
             and sum(row.startswith("-") for row in rows) == file.get("deletions"))
 
 
+def is_doc_image(file: dict) -> bool:
+    names = (file["filename"], file.get("previous_filename") or file["filename"])
+    return not file.get("changes") and all(DOC_IMAGE_RE.fullmatch(name) for name in names)
+
+
 def number_diff(files: Iterable[dict]) -> Diff:
     lines: list[str] = []
     anchors: dict[str, list[int]] = {}
@@ -176,11 +185,18 @@ def number_diff(files: Iterable[dict]) -> Diff:
     unreviewable: list[str] = []
     unchanged: list[str] = []
     rebuilt: list[str] = []
+    images: list[str] = []
     for file in files:
         path = file["filename"]
         patch = file.get("patch")
         if not patch:
-            (unchanged if not file.get("changes") else unreviewable).append(path)
+            # GitHub reports zero changes for binary files too, so only identical or empty content is unchanged.
+            if is_doc_image(file):
+                images.append(path)
+            elif file.get("identical") or file.get("sha") == EMPTY_BLOB:
+                unchanged.append(path)
+            else:
+                unreviewable.append(path)
             continue
         if not patch_is_complete(file):
             unreviewable.append(path)
@@ -211,7 +227,7 @@ def number_diff(files: Iterable[dict]) -> Diff:
             rebuilt.append(path)
         if visible:
             anchors[path] = visible
-    return Diff("\n".join(lines), anchors, paths, unreviewable, unchanged, rebuilt)
+    return Diff("\n".join(lines), anchors, paths, unreviewable, unchanged, rebuilt, images)
 
 
 def text_lines(text: str) -> list[str]:
@@ -407,6 +423,9 @@ def render_limits(diff: Diff, skipped_context: list[str], excerpted: Iterable[st
         notes.append("GitHub returned no complete patch for these files, so their diff was computed from the "
                      "file contents at the merge base and the head commit: "
                      + ", ".join(json.dumps(p, ensure_ascii=False) for p in diff.rebuilt))
+    if diff.images:
+        notes.append("Changed documentation images, which you cannot see and a person checks: "
+                     + ", ".join(json.dumps(p, ensure_ascii=False) for p in diff.images))
     if diff.unchanged:
         notes.append("Renamed or mode-only changes without text changes: "
                      + ", ".join(json.dumps(p, ensure_ascii=False) for p in diff.unchanged))
@@ -589,6 +608,9 @@ def render_summary(*, head: str, model: str, title: str, lead: str, report: dict
         if report.get("unreviewable"):
             parts.append("**Not reviewed:** " + ", ".join(plain(p) for p in report["unreviewable"])
                          + ". GitHub returned no complete text patch, so a maintainer must review these files.")
+        if report.get("images"):
+            parts.append("**Images not inspected:** " + ", ".join(plain(p) for p in report["images"])
+                         + ". The review is text-only, so a person should look at them before merging.")
     parts.append("<sub>Maintainers: to dismiss a finding, resolve its thread, then run this workflow manually with "
                  "the pull request number for a fresh review. A plain re-run only refreshes the verdict and cannot "
                  "approve a commit whose review had findings.</sub>")
@@ -826,6 +848,14 @@ def rebuild_missing_patches(ctx: Context, pr: dict, files: list[dict], diff: Dif
                                                                           "changed", "removed"):
             continue
         try:
+            if not file.get("changes") and file["status"] not in ("added", "removed"):
+                # A rename or mode change, unless the contents differ: then the file is binary.
+                before, after = (ctx.gh.raw(f"repos/{ctx.repo}/contents/{urllib.parse.quote(path)}?ref={ref}")
+                                 for path, ref in ((file.get("previous_filename") or file["filename"], base),
+                                                   (file["filename"], head)))
+                if before == after:
+                    result[index] = {**file, "identical": True}
+                continue
             old = "" if file["status"] == "added" else read_text(
                 ctx, file.get("previous_filename") or file["filename"], base, MAX_REBUILD_FILE_BYTES)
             new = "" if file["status"] == "removed" else read_text(
@@ -950,7 +980,7 @@ def prepare(ctx: Context, out_dir: Path, now: dt.datetime) -> str:
         ctx.set_status(head, "error", error.description, ctx.write_summary(summary, body))
         return "stop"
 
-    if not diff.paths:
+    if not diff.paths and not diff.images:
         # Nothing for the model to read. The verdict still depends on open threads.
         state.update(reviewed_sha=head, model=model, report={
             "summary": "This commit has no text changes to review.", "unreviewable": diff.unreviewable})
@@ -978,6 +1008,7 @@ def prepare(ctx: Context, out_dir: Path, now: dt.datetime) -> str:
         "anchors": diff.anchors,
         "paths": diff.paths,
         "unreviewable": diff.unreviewable,
+        "images": diff.images,
         "prior_ids": {pid: thread.id for pid, thread, thread_status in priors if thread_status in ACTIVE_STATES},
     }
     (out_dir / "plan.json").write_text(json.dumps(plan), encoding="utf-8")
@@ -1094,6 +1125,7 @@ def apply_review(ctx: Context, plan: dict, raw, threads: list[Thread], head: str
         "general": [f.as_dict() for f in findings if f.placement == "general"],
         "unposted": [f.as_dict() for f in rejected],
         "unreviewable": plan.get("unreviewable", []),
+        "images": plan.get("images", []),
     }
 
 
