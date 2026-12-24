@@ -25,8 +25,8 @@ class Retriever:
             raise ValueError("Duplicate source IDs")
         self.documents = documents
         self.terms = [Counter(tokens(d["text"])) for d in documents]
-        self.idf = {t: math.log(1 + len(documents) / (1 + sum(t in c for c in self.terms)))
-                    for c in self.terms for t in c}
+        frequency = Counter(t for c in self.terms for t in c)
+        self.idf = {t: math.log(1 + len(documents) / (1 + n)) for t, n in frequency.items()}
 
     def search(self, question, k=3):
         if k < 1:

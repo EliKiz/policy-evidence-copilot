@@ -196,6 +196,9 @@ def answer(payload: Question, request: Request):
         return request.state.qa.answer(payload.question)
     except ContextLimitError as error:
         raise HTTPException(422, "Question and evidence exceed the model context") from error
+    except Exception as error:
+        log_failure(logger, "Unable to answer a question", error)
+        raise HTTPException(500, "Unable to answer the question") from error
     finally:
         request.state.slot.release()
 
