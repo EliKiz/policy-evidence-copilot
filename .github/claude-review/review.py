@@ -178,6 +178,14 @@ def is_doc_image(file: dict) -> bool:
     return not file.get("changes") and all(DOC_IMAGE_RE.fullmatch(name) for name in names)
 
 
+def is_unchanged(file: dict) -> bool:
+    """GitHub reports zero changes for binary files too, so identical or empty content must be shown."""
+    if file.get("changes"):
+        return False
+    return bool(file.get("identical")) or (
+        file.get("status") in ("added", "removed") and file.get("sha") == EMPTY_BLOB)
+
+
 def number_diff(files: Iterable[dict]) -> Diff:
     lines: list[str] = []
     anchors: dict[str, list[int]] = {}
@@ -190,10 +198,9 @@ def number_diff(files: Iterable[dict]) -> Diff:
         path = file["filename"]
         patch = file.get("patch")
         if not patch:
-            # GitHub reports zero changes for binary files too, so only identical or empty content is unchanged.
             if is_doc_image(file):
                 images.append(path)
-            elif file.get("identical") or file.get("sha") == EMPTY_BLOB:
+            elif is_unchanged(file):
                 unchanged.append(path)
             else:
                 unreviewable.append(path)
@@ -1086,7 +1093,7 @@ def apply_review(ctx: Context, plan: dict, raw, threads: list[Thread], head: str
     summary, statuses, findings = parse_review(
         raw,
         open_ids=set(plan["prior_ids"]),
-        diff_paths=set(plan["paths"]),
+        diff_paths=set(plan["paths"]) or set(plan.get("images", [])),
         anchors={path: set(lines) for path, lines in plan["anchors"].items()},
     )
     by_id = {thread.id: thread for thread in threads}

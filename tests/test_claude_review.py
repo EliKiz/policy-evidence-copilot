@@ -91,9 +91,11 @@ class NumberDiffTests(unittest.TestCase):
                    "a/docs/images/a.png"]
         diff = review.number_diff([entry(name) for name in allowed + blocked] + [
             entry("docs/images/moved.png", status="renamed", previous_filename="tool.bin"),
-            entry("pkg/__init__.py", sha=review.EMPTY_BLOB)])
+            entry("pkg/__init__.py", sha=review.EMPTY_BLOB),
+            entry("wiped.py", sha=review.EMPTY_BLOB, status="modified", deletions=9000, changes=9000),
+            entry("wiped.bin", sha=review.EMPTY_BLOB, status="modified")])
         self.assertEqual(diff.images, allowed)
-        self.assertEqual(diff.unreviewable, blocked + ["docs/images/moved.png"])
+        self.assertEqual(diff.unreviewable, blocked + ["docs/images/moved.png", "wiped.py", "wiped.bin"])
         self.assertEqual(diff.unchanged, ["pkg/__init__.py"])
 
     def test_removed_file_is_shown_without_anchors(self):
@@ -692,6 +694,10 @@ class FlowTests(unittest.TestCase):
         self.assertEqual(review.publish(ctx, mode="review", head=HEAD, plan=plan, raw=raw, review_ok=True),
                          "success")
         self.assertIn("Images not inspected", gh.summary)
+        raw["findings"] = [{"path": "", "line": 0, "severity": "blocking", "body": "x"}]
+        self.assertEqual(review.publish(ctx, mode="review", head=HEAD, plan=plan, raw=raw, review_ok=True),
+                         "failure")
+        self.assertEqual(gh.comments[0]["path"], "docs/images/answer.png")
         self.assertIn("answer.png", gh.summary)
 
     def test_binary_reported_without_changes_fails_the_gate(self):
