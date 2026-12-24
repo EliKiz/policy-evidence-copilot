@@ -209,9 +209,12 @@ class WebTests(unittest.TestCase):
 
     def test_index_failure_rolls_back_and_releases_slot(self):
         original = self.library()
-        with patch("api.build_library", side_effect=RuntimeError("private document content")):
+        with patch("api.build_library", side_effect=RuntimeError("private document content")), \
+             self.assertLogs("policy.api", level="ERROR") as logs:
             response = self.upload([("a.txt", b"private document content")])
         self.assertEqual(response.status_code, 500)
+        self.assertIn("RuntimeError", logs.output[0])
+        self.assertNotIn("private", str(logs.output))
         self.assertNotIn("private", response.text)
         self.assertEqual(self.library(), original)
         self.assertEqual(self.ask(original["revision"]).status_code, 200)
@@ -241,6 +244,15 @@ class WebTests(unittest.TestCase):
             result = self.ask(revision)
         self.assertEqual(result.status_code, 422)
         self.assertNotIn("private", result.text)
+
+    def test_answer_failure_is_logged_without_the_question(self):
+        revision = self.library()["revision"]
+        with patch.object(PolicyQA, "answer", side_effect=RuntimeError("private")), \
+             self.assertLogs("policy.api", level="ERROR") as logs:
+            result = self.ask(revision)
+        self.assertEqual(result.status_code, 500)
+        self.assertIn("Unable to answer a question: RuntimeError", logs.output[0])
+        self.assertNotIn("private", str(logs.output))
 
     def test_busy_ask_blocks_upload_and_second_ask(self):
         revision = self.library()["revision"]

@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -12,8 +13,34 @@ OUTPUT = Path(".rag-cache/local-corpus.json")
 MAX_CHARS = 600
 
 
+SENTENCE_END = re.compile(r"""[.!?]["')\]\u00bb\u201d\u2019]*(?=\s)""")
+LIST_MARKER = re.compile(r"\s*\d+\.")
+
+
+def split_point(text, start, limit):
+    """Find the last natural boundary in text[start:limit], or limit if there is none."""
+    paragraph = text.rfind("\n\n", start + 1, limit + 2)
+    if paragraph != -1:
+        return paragraph
+    sentence = None
+    for match in SENTENCE_END.finditer(text, start, limit + 1):
+        line_start = text.rfind("\n", 0, match.end()) + 1
+        # The period in a numbered list marker such as "2." does not end a sentence.
+        if match.end() <= limit and not LIST_MARKER.fullmatch(text, line_start, match.end()):
+            sentence = match.end()
+    if sentence is not None:
+        return sentence
+    line = text.rfind("\n", start + 1, limit + 1)
+    if line != -1:
+        return line
+    for position in range(limit, start, -1):
+        if text[position].isspace():
+            return position
+    return limit
+
+
 def chunks(text):
-    """Prefer complete paragraphs, then lines, then words within the character budget."""
+    """Prefer complete paragraphs, then sentences, lines and words within the character budget."""
     start = 0
     line = 1
     while start < len(text):
@@ -23,12 +50,8 @@ def chunks(text):
         if start == len(text):
             break
         end = min(start + MAX_CHARS, len(text))
-        if end < len(text) and not text[end].isspace():
-            for separator in ("\n\n", "\n", " "):
-                boundary = text.rfind(separator, start, end)
-                if boundary > start:
-                    end = boundary
-                    break
+        if end < len(text):
+            end = split_point(text, start, end)
         excerpt = text[start:end].rstrip()
         yield line, start, excerpt
         line += text.count("\n", start, end)
