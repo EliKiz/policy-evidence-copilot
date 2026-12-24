@@ -6,7 +6,7 @@ import math
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-from copilot import Hit
+from policy_copilot.lexical import Hit
 
 
 MODEL_ID = "sentence-transformers/all-MiniLM-L6-v2"
@@ -21,7 +21,7 @@ class MiniLMEncoder:
         try:
             from sentence_transformers import SentenceTransformer
         except ImportError as error:
-            raise RuntimeError("Install the optional requirements-embeddings.txt dependencies") from error
+            raise RuntimeError("Install the optional requirements/embeddings.txt dependencies") from error
         self.model = SentenceTransformer(
             MODEL_ID,
             revision=MODEL_REVISION,

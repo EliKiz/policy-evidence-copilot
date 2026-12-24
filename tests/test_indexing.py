@@ -12,7 +12,7 @@ import time
 import unittest
 from unittest.mock import MagicMock, call, patch
 
-from indexing import (
+from policy_copilot.indexing import (
     IndexJobs, QUEUE, WRITE, index_files, key, pack_files, process_job, unpack_files,
     validate_result, worker,
 )
@@ -138,8 +138,8 @@ class WorkerTests(unittest.TestCase):
 
     def setUp(self):
         self.redis = FakeRedis()
-        self.client = self.enterContext(patch("indexing.redis_client", return_value=self.redis))
-        self.encoder = self.enterContext(patch("indexing.MiniLMEncoder", side_effect=Encoder))
+        self.client = self.enterContext(patch("policy_copilot.indexing.redis_client", return_value=self.redis))
+        self.encoder = self.enterContext(patch("policy_copilot.indexing.MiniLMEncoder", side_effect=Encoder))
 
     def seed(self, payload=None, lease=True):
         if lease:
@@ -188,7 +188,7 @@ class WorkerTests(unittest.TestCase):
         child = MagicMock()
         child.is_alive.side_effect = [True, True]
         with patch.dict(os.environ, POLICY_REDIS_URL=self.url, POLICY_INDEX_TIMEOUT_SECONDS="5"), \
-             patch("indexing.multiprocessing.get_context") as context:
+             patch("policy_copilot.indexing.multiprocessing.get_context") as context:
             context.return_value.Process.return_value = child
             with self.assertRaises(KeyboardInterrupt):
                 worker()
@@ -204,7 +204,7 @@ class WorkerTests(unittest.TestCase):
         self.redis.blpop = MagicMock(side_effect=[
             ConnectionError("private"), ConnectionError("private"), None,
             ConnectionError("private"), KeyboardInterrupt()])
-        with patch.dict(os.environ, POLICY_REDIS_URL=self.url), patch("indexing.time.sleep"), \
+        with patch.dict(os.environ, POLICY_REDIS_URL=self.url), patch("policy_copilot.indexing.time.sleep"), \
              self.assertLogs("policy.indexing", level="ERROR") as logs:
             with self.assertRaises(KeyboardInterrupt):
                 worker()
@@ -219,7 +219,7 @@ class WorkerTests(unittest.TestCase):
         child.is_alive.return_value = False
         child.exitcode = 3
         with patch.dict(os.environ, POLICY_REDIS_URL=self.url, POLICY_INDEX_TIMEOUT_SECONDS="5"), \
-             patch("indexing.multiprocessing.get_context") as context:
+             patch("policy_copilot.indexing.multiprocessing.get_context") as context:
             context.return_value.Process.return_value = child
             with self.assertRaises(KeyboardInterrupt):
                 worker()
@@ -227,11 +227,11 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual(self.redis.get(key(self.job, "status")), b"failed")
 
 
-@unittest.skipUnless(HAS_API, "Install requirements-api-test.txt")
+@unittest.skipUnless(HAS_API, "Install requirements/api-test.txt")
 class AsyncIndexTests(unittest.TestCase):
     def setUp(self):
         from fastapi.testclient import TestClient
-        from api import app
+        from policy_copilot.api import app
 
         self.root = Path(self.enterContext(TemporaryDirectory()))
         corpus = self.root / "corpus.json"
@@ -240,8 +240,8 @@ class AsyncIndexTests(unittest.TestCase):
         self.enterContext(patch.dict(os.environ, POLICY_CORPUS=str(corpus),
                                      POLICY_REDIS_URL="redis://test", POLICY_SAVE_LIBRARY="0",
                                      POLICY_INDEX_TIMEOUT_SECONDS="2"))
-        self.enterContext(patch("api.redis_client", return_value=self.redis))
-        self.enterContext(patch("api.PolicyQA", side_effect=fake_qa))
+        self.enterContext(patch("policy_copilot.api.redis_client", return_value=self.redis))
+        self.enterContext(patch("policy_copilot.api.PolicyQA", side_effect=fake_qa))
         self.client = self.enterContext(TestClient(app, base_url="http://localhost",
                                                    raise_server_exceptions=False))
 
@@ -296,7 +296,7 @@ class AsyncIndexTests(unittest.TestCase):
     def test_snapshot_failure_preserves_library_and_snapshot(self):
         initial = self.client.get("/api/library").json()
         with chdir(self.root), patch.dict(os.environ, POLICY_SAVE_LIBRARY="1"):
-            with patch("indexing.persist_library", side_effect=OSError("private")):
+            with patch("policy_copilot.indexing.persist_library", side_effect=OSError("private")):
                 job = self.upload().json()["job_id"]
                 self.finish(job)
                 wait_for(lambda: self.job(job)["status"] == "failed")

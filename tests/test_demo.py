@@ -5,8 +5,8 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from demo import run_demo, verify_answer
-from model_answers import withheld
+from policy_copilot.demo import run_demo, verify_answer
+from policy_copilot.model_answers import withheld
 
 
 def cited(source, text):
@@ -37,7 +37,7 @@ class DemoTests(unittest.TestCase):
                     verify_answer({**result, **change}, path)
 
     def test_demo_ingests_files_in_isolation_and_requires_a_refusal(self):
-        with patch("demo.PolicyQA") as factory, redirect_stdout(io.StringIO()):
+        with patch("policy_copilot.demo.PolicyQA") as factory, redirect_stdout(io.StringIO()):
             def answer(question, *, include_rankings):
                 self.assertTrue(include_rankings)
                 passages = factory.call_args.args[0]

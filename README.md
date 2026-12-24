@@ -48,7 +48,7 @@ This is an unauthenticated, single-user local demo. Keep the published port
 on loopback and use synthetic documents. Anyone with access to the service
 can view the active library and its excerpts. Uploads are limited to 10 files
 of 5 MiB each and 2,000 passages per library. Scanned PDFs require OCR before
-upload. When running Uvicorn directly, install `requirements-pdf.txt` to
+upload. When running Uvicorn directly, install `requirements/pdf.txt` to
 enable PDF uploads.
 
 The Compose CI job exercises the workspace in Chromium at desktop and mobile
@@ -80,7 +80,7 @@ process and do not survive an API restart.
 For native Uvicorn runs, leaving `POLICY_REDIS_URL` unset keeps uploads
 synchronous. To use jobs natively, start Redis on a private interface, set
 the same `POLICY_REDIS_URL` in the API and worker environments, and run
-`python indexing.py` alongside the API. Keep Redis private and use only
+`python -m policy_copilot.indexing` alongside the API. Keep Redis private and use only
 synthetic files.
 
 ### Keep the web library across restarts
@@ -116,7 +116,7 @@ JSON from the shared volume on startup.
 ```sh
 mkdir -p .rag-cache
 printf '%s\n' 'The library opens at noon on Sundays.' > .rag-cache/library.txt
-docker compose run --rm -T -v "$PWD/.rag-cache/library.txt:/library.txt:ro" api python ingest.py /library.txt
+docker compose run --rm -T -v "$PWD/.rag-cache/library.txt:/library.txt:ro" api python -m policy_copilot.ingest /library.txt
 POLICY_CORPUS=.rag-cache/local-corpus.json docker compose up --force-recreate --wait --wait-timeout 900
 curl -H 'Content-Type: application/json' http://127.0.0.1:8000/v1/answers \
   -d '{"question":"When does the library open on Sundays?"}'
@@ -124,7 +124,7 @@ curl -H 'Content-Type: application/json' http://127.0.0.1:8000/v1/answers \
 
 The expected citation is `library.txt#L1-C0`. For other inputs, mount each
 readable text, Markdown or PDF file and pass its container path to
-`ingest.py`. The container runs as UID 10001. Each successful ingestion
+`policy_copilot.ingest`. The container runs as UID 10001. Each successful ingestion
 replaces the local corpus. Recreate the API with the same `POLICY_CORPUS`
 setting after updates. Running the first startup command with that variable
 unset selects Riverglass again.
@@ -142,7 +142,9 @@ The Python CLI still uses the in-memory scan by default.
 With Compose running, execute the comparison from the repository root.
 
 ```sh
-docker compose run --rm -T --no-deps api python benchmark_vectors.py
+docker compose run --rm -T --no-deps \
+  -v "$PWD/evaluation:/app/evaluation:ro" -v "$PWD/data:/app/data:ro" \
+  api python -m evaluation.qdrant_parity
 ```
 
 Both methods use the same 30 passages and normalized MiniLM vectors.
@@ -162,8 +164,8 @@ Inference runs on CPU.
 python3.11 -m venv .venv
 . .venv/bin/activate
 python -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.10.0
-python -m pip install -r requirements-embeddings.txt
-python demo.py
+python -m pip install -r requirements/embeddings.txt
+python -m policy_copilot.demo
 ```
 
 The demo writes 30 synthetic Riverglass policies as text files in a temporary
@@ -187,8 +189,8 @@ FastAPI for request validation and interactive docs, and Uvicorn to serve HTTP.
 These packages are optional for the CLI.
 
 ```sh
-python -m pip install -r requirements-api.txt
-python -m uvicorn api:app --host 127.0.0.1 --port 8000 --workers 1
+python -m pip install -r requirements/api.txt
+python -m uvicorn policy_copilot.api:app --host 127.0.0.1 --port 8000 --workers 1
 ```
 
 The service loads the corpus, index and models once at startup. Wait for
@@ -219,7 +221,7 @@ To use [local files](#ask-about-local-files), run ingestion first and set
 Restart after updating the corpus. Keep this unauthenticated demo on
 loopback. Anyone with access can read excerpts from the configured corpus.
 
-For offline API tests, install `requirements-api-test.txt` (includes HTTPX
+For offline API tests, install `requirements/api-test.txt` (includes HTTPX
 for the in-process test client) and run
 `python -m unittest discover -s tests -p test_api.py -v`. Set
 `RUN_MODEL_API_TESTS=1` with the demo dependencies installed to also check
@@ -231,9 +233,9 @@ In a Python 3.11 virtual environment, install the model dependencies and ask a
 question about the bundled synthetic Riverglass policies.
 
 ```sh
-python -m pip install -r requirements-embeddings.txt
-python model_answers.py "How long does it usually take to mail a replacement?"
-python model_answers.py "What monthly fee will I pay for international card purchases?"
+python -m pip install -r requirements/embeddings.txt
+python -m policy_copilot.model_answers "How long does it usually take to mail a replacement?"
+python -m policy_copilot.model_answers "What monthly fee will I pay for international card purchases?"
 ```
 
 The first run downloads the pinned embedding, reranking and Qwen2.5-1.5B-Instruct
@@ -265,13 +267,13 @@ so check the full sources when the distinction matters.
 Malformed selections or unreadable initial verification verdicts produce an
 unverified response.
 
-Run `python evaluate_answers.py --output answer-report.json` to inspect all
+Run `python -m evaluation.answers --output answer-report.json` to inspect all
 21 development cases, their generated answers, citations, and expected source
 IDs. The evaluation counts answers on unanswerable questions and reports
 correct refusals separately from malformed output. It distinguishes direct model refusals from drafts rejected during verification. A match to a labeled source
 does not establish that every generated claim is correct.
 
-Run `python evaluate_answers.py --split held-out --output .rag-cache/held-out.json`
+Run `python -m evaluation.answers --split held-out --output .rag-cache/held-out.json`
 for the 20 separate questions on the same corpus. The default is development.
 For a question with two labeled sources, citing only one can pass
 `citations_match_labels`. The stricter `citations_match_all_labels` requires
@@ -298,8 +300,8 @@ only. Rejected answers in the API keep their citations empty.
 
 ### Audit sentence coverage
 
-Run `python sentence_coverage.py answer-report.json` on either split from
-`evaluate_answers.py`. This offline check scores the text shown to the user.
+Run `python -m evaluation.coverage answer-report.json` on either split from
+`evaluation.answers`. This offline check scores the text shown to the user.
 For example, citing the card policy in `q04` and explaining only how to
 lock the card misses the sentence about restoring purchases. The full quote
 in citation metadata cannot fill that gap.
@@ -352,8 +354,8 @@ the repository root.
 ```sh
 mkdir -p .rag-cache
 printf '%s\n' 'The library opens at noon on Sundays.' > .rag-cache/library.txt
-python ingest.py .rag-cache/library.txt
-python model_answers.py --corpus .rag-cache/local-corpus.json "When does the library open on Sundays?"
+python -m policy_copilot.ingest .rag-cache/library.txt
+python -m policy_copilot.model_answers --corpus .rag-cache/local-corpus.json "When does the library open on Sundays?"
 ```
 
 You can combine UTF-8 text, Markdown and PDF files with distinct filenames.
@@ -376,9 +378,9 @@ removal and newline normalization. Long lines can span multiple chunks.
 Install the optional PDF reader and supply a PDF with selectable text.
 
 ```sh
-python -m pip install -r requirements-pdf.txt
-python ingest.py .rag-cache/guide.pdf
-python model_answers.py --corpus .rag-cache/local-corpus.json "What are the opening hours?"
+python -m pip install -r requirements/pdf.txt
+python -m policy_copilot.ingest .rag-cache/guide.pdf
+python -m policy_copilot.model_answers --corpus .rag-cache/local-corpus.json "What are the opening hours?"
 ```
 
 Each PDF chunk stays on a single page. A source such as
@@ -424,7 +426,7 @@ own documents -> pretrained embeddings -> vector search -> cross-encoder
 re-ranking -> model answer with citations. Evaluation must compare retrieval
 before and after re-ranking using Hit@5, Recall@5, MRR@5 and candidate recall.
 
-`retrieval_metrics.py` implements top-five metrics with boundary tests. The
+`evaluation/metrics.py` implements top-five metrics with boundary tests. The
 versioned synthetic development corpus provides a first comparison baseline.
 The dense baseline adds pretrained embeddings and exact cosine search.
 A cross-encoder reranks the dense shortlist for both evaluation and cited answers. Other
@@ -437,7 +439,7 @@ Use short branches, implement one acceptance criterion, run tests, inspect the d
 
 ## Evaluation
 
-Run `python3 benchmark_retrieval.py` for the expanded development fixture.
+Run `python3 -m evaluation.retrieval` for the expanded development fixture.
 The [Riverglass dataset](data/retrieval_v1/) contains 30 fictional policy
 passages and 21 labeled queries, including overlapping policies, questions
 that require multiple passages, and five unanswerable questions. The JSON
@@ -453,7 +455,7 @@ The development labels were written alongside the corpus.
 
 ### Held-out retrieval questions
 
-Run `python benchmark_retrieval.py --retriever compare --rerank --split held-out`
+Run `python -m evaluation.retrieval --retriever compare --rerank --split held-out`
 after installing the model dependencies below. The default split is development.
 The [20 additional synthetic questions](data/retrieval_v1/held_out.json) were
 written after the ranking pipeline was fixed. They use the same 30 passages
@@ -487,8 +489,8 @@ Use Python 3.11 in a virtual environment for the model dependencies:
 ```sh
 python3.11 -m venv .venv
 . .venv/bin/activate
-python -m pip install -r requirements-embeddings.txt
-python benchmark_retrieval.py --retriever compare --rerank
+python -m pip install -r requirements/embeddings.txt
+python -m evaluation.retrieval --retriever compare --rerank
 ```
 
 The first run downloads the pinned [MiniLM model](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/tree/1110a243fdf4706b3f48f1d95db1a4f5529b4d41)

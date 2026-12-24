@@ -6,11 +6,11 @@ import json
 from pathlib import Path
 import re
 
-from dense_retrieval import DenseRetriever, MiniLMEncoder
-from reranking import MiniLMReranker, rerank_hits
+from policy_copilot.dense_retrieval import DenseRetriever, MiniLMEncoder
+from policy_copilot.reranking import MiniLMReranker, rerank_hits
 
 
-CORPUS = Path(__file__).parent / "data" / "retrieval_v1" / "corpus.json"
+CORPUS = Path(__file__).resolve().parents[1] / "data" / "retrieval_v1" / "corpus.json"
 MODEL_ID = "Qwen/Qwen2.5-1.5B-Instruct"
 REVISION = "989aa7980e4cf806f80c7fef2b1adb7bc71aa306"
 NO_ANSWER = "The retrieved documents do not contain enough information to answer this question."
@@ -149,7 +149,7 @@ class PolicyQA:
     def __init__(self, passages, *, cache_path=Path(".rag-cache/riverglass-dense.json")):
         self.search = DenseRetriever(passages, MiniLMEncoder(), cache_path)
         if os.environ.get("POLICY_SEARCH") == "qdrant":
-            from vector_store import QdrantIndex
+            from policy_copilot.vector_store import QdrantIndex
 
             self.search.index = QdrantIndex(self.search)
         self.reranker = MiniLMReranker()

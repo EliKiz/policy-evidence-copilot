@@ -66,7 +66,7 @@ def pdf_pages(path):
     try:
         from pypdf import PdfReader
     except ImportError as error:
-        raise ValueError("PDF input requires python -m pip install -r requirements-pdf.txt") from error
+        raise ValueError("PDF input requires python -m pip install -r requirements/pdf.txt") from error
 
     skipped = []
     found_text = False

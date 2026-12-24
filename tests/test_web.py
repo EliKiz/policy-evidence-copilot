@@ -15,10 +15,10 @@ from unittest.mock import patch
 HAS_API = all(find_spec(name) for name in ("fastapi", "httpx", "multipart"))
 if HAS_API:
     from fastapi.testclient import TestClient
-    from api import app
-    from dense_retrieval import DenseRetriever
-    from model_answers import PolicyQA
-    from web_library import MAX_FILE_BYTES
+    from policy_copilot.api import app
+    from policy_copilot.dense_retrieval import DenseRetriever
+    from policy_copilot.model_answers import PolicyQA
+    from policy_copilot.web_library import MAX_FILE_BYTES
 
 
 class Encoder:
@@ -47,7 +47,7 @@ def fake_qa(passages):
     return qa
 
 
-@unittest.skipUnless(HAS_API, "Install requirements-api-test.txt")
+@unittest.skipUnless(HAS_API, "Install requirements/api-test.txt")
 class WebTests(unittest.TestCase):
     def setUp(self):
         root = Path(self.enterContext(TemporaryDirectory()))
@@ -55,7 +55,7 @@ class WebTests(unittest.TestCase):
         self.passages = [{"id": "sample#1", "text": "The library opens at noon."}]
         corpus.write_text(json.dumps({"passages": self.passages}), encoding="utf-8")
         self.enterContext(patch.dict(os.environ, POLICY_CORPUS=str(corpus), POLICY_SAVE_LIBRARY="0"))
-        self.factory = self.enterContext(patch("api.PolicyQA", side_effect=fake_qa))
+        self.factory = self.enterContext(patch("policy_copilot.api.PolicyQA", side_effect=fake_qa))
         self.client = self.enterContext(TestClient(app, base_url="http://localhost", raise_server_exceptions=False))
 
     def library(self):
@@ -157,7 +157,7 @@ class WebTests(unittest.TestCase):
                 self.assertNotIn("secret", result.text)
                 self.assertEqual(self.library(), original)
 
-    @unittest.skipUnless(find_spec("pypdf"), "Install requirements-pdf.txt")
+    @unittest.skipUnless(find_spec("pypdf"), "Install requirements/pdf.txt")
     def test_pdf_diagnostics_never_contain_uploaded_data(self):
         output = StringIO()
         with self.assertNoLogs("pypdf", level="WARNING"), redirect_stderr(output):
@@ -167,7 +167,7 @@ class WebTests(unittest.TestCase):
             self.assertNotIn(secret, result.text)
             self.assertNotIn(secret, output.getvalue())
 
-    @unittest.skipUnless(find_spec("pypdf"), "Install requirements-pdf.txt")
+    @unittest.skipUnless(find_spec("pypdf"), "Install requirements/pdf.txt")
     def test_pdf_upload_preserves_page_citations(self):
         from tests.test_pdf_ingest import write_pdf
         with TemporaryDirectory() as directory:
@@ -180,7 +180,7 @@ class WebTests(unittest.TestCase):
         self.assertTrue(any("#P1-" in hit["source"] for hit in data["before"]))
         self.assertTrue(any("#P3-" in hit["source"] for hit in data["before"]))
 
-    @unittest.skipUnless(find_spec("pypdf"), "Install requirements-pdf.txt")
+    @unittest.skipUnless(find_spec("pypdf"), "Install requirements/pdf.txt")
     def test_scanned_pdf_in_mixed_upload_preserves_library(self):
         from tests.test_pdf_ingest import write_pdf
         original = self.library()
@@ -201,7 +201,7 @@ class WebTests(unittest.TestCase):
         self.assertEqual(self.library(), original)
 
     def test_body_limit_rejects_before_parsing(self):
-        from web_library import MAX_BODY_BYTES
+        from policy_copilot.web_library import MAX_BODY_BYTES
         response = self.client.post("/api/library", content=b"x", headers={
             "content-length": str(MAX_BODY_BYTES + 1), "content-type": "multipart/form-data"})
         self.assertEqual(response.status_code, 413)
@@ -209,7 +209,7 @@ class WebTests(unittest.TestCase):
 
     def test_index_failure_rolls_back_and_releases_slot(self):
         original = self.library()
-        with patch("api.build_library", side_effect=RuntimeError("private document content")), \
+        with patch("policy_copilot.api.build_library", side_effect=RuntimeError("private document content")), \
              self.assertLogs("policy.api", level="ERROR") as logs:
             response = self.upload([("a.txt", b"private document content")])
         self.assertEqual(response.status_code, 500)
@@ -239,7 +239,7 @@ class WebTests(unittest.TestCase):
             self.assertEqual(result.status_code, 422)
             self.assertIsInstance(result.json()["detail"], str)
             self.assertNotIn("secret", result.text)
-        from model_answers import ContextLimitError
+        from policy_copilot.model_answers import ContextLimitError
         with patch.object(PolicyQA, "answer", side_effect=ContextLimitError("private")):
             result = self.ask(revision)
         self.assertEqual(result.status_code, 422)

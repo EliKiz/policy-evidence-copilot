@@ -34,11 +34,11 @@ services:
       POLICY_CORPUS: ${POLICY_CORPUS:-data/retrieval_v1/corpus.json}
   worker:
     build: .
-    command: ["python", "indexing.py"]
+    command: ["python", "-m", "policy_copilot.indexing"]
     tmpfs:
       - /tmp
     healthcheck:
-      test: ["CMD", "python", "-c", "import os; from indexing import redis_client; client = redis_client(os.environ['POLICY_REDIS_URL']); client.ping(); client.close()"]
+      test: ["CMD", "python", "-c", "import os; from policy_copilot.indexing import redis_client; client = redis_client(os.environ['POLICY_REDIS_URL']); client.ping(); client.close()"]
       interval: 10s
       timeout: 10s
       retries: 5

@@ -3,7 +3,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from dense_retrieval import DenseRetriever
+from policy_copilot.dense_retrieval import DenseRetriever
 
 
 DOCUMENTS = [

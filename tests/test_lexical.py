@@ -1,7 +1,7 @@
 import unittest
 
-from benchmark_retrieval import load_dataset
-from copilot import Retriever
+from evaluation.retrieval import load_dataset
+from policy_copilot.lexical import Retriever
 
 
 class RetrievalTests(unittest.TestCase):

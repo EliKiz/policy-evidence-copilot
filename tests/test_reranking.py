@@ -1,8 +1,8 @@
 import unittest
 from unittest.mock import Mock
 
-from copilot import Hit
-from reranking import rerank_hits
+from policy_copilot.lexical import Hit
+from policy_copilot.reranking import rerank_hits
 
 
 class RerankingTests(unittest.TestCase):

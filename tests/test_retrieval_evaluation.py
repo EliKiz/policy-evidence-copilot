@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from benchmark_retrieval import evaluate, load_dataset, main
+from evaluation.retrieval import evaluate, load_dataset, main
 
 
 class StubEncoder:
@@ -23,8 +23,8 @@ class RetrievalBenchmarkTests(unittest.TestCase):
             index = Path(tmp) / "index.json"
             output = io.StringIO()
             with (
-                patch("dense_retrieval.MiniLMEncoder", return_value=StubEncoder()),
-                patch("sys.argv", ["benchmark_retrieval.py", "--retriever", "compare", "--index", str(index)]),
+                patch("policy_copilot.dense_retrieval.MiniLMEncoder", return_value=StubEncoder()),
+                patch("sys.argv", ["evaluation.retrieval", "--retriever", "compare", "--index", str(index)]),
                 redirect_stdout(output),
             ):
                 main()
@@ -44,10 +44,10 @@ class RetrievalBenchmarkTests(unittest.TestCase):
         output = io.StringIO()
         with (
             tempfile.TemporaryDirectory() as tmp,
-            patch("dense_retrieval.MiniLMEncoder", return_value=StubEncoder()),
-            patch("reranking.MiniLMReranker") as reranker,
+            patch("policy_copilot.dense_retrieval.MiniLMEncoder", return_value=StubEncoder()),
+            patch("policy_copilot.reranking.MiniLMReranker") as reranker,
             patch("sys.argv", [
-                "benchmark_retrieval.py", "--retriever", "compare", "--rerank",
+                "evaluation.retrieval", "--retriever", "compare", "--rerank",
                 "--index", str(Path(tmp) / "index.json"),
             ]),
             redirect_stdout(output),
@@ -85,9 +85,9 @@ class RetrievalBenchmarkTests(unittest.TestCase):
         output = io.StringIO()
         with (
             tempfile.TemporaryDirectory() as tmp,
-            patch("dense_retrieval.MiniLMEncoder", return_value=StubEncoder()),
-            patch("reranking.MiniLMReranker") as reranker,
-            patch("sys.argv", ["benchmark_retrieval.py", "--retriever", "compare", "--rerank",
+            patch("policy_copilot.dense_retrieval.MiniLMEncoder", return_value=StubEncoder()),
+            patch("policy_copilot.reranking.MiniLMReranker") as reranker,
+            patch("sys.argv", ["evaluation.retrieval", "--retriever", "compare", "--rerank",
                                "--split", "held-out", "--index", str(Path(tmp) / "index.json")]),
             redirect_stdout(output),
         ):
