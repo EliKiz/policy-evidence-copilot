@@ -1,13 +1,19 @@
-from contextlib import contextmanager
+from contextlib import contextmanager, redirect_stdout
 import gzip
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import io
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from threading import Thread
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 from uuid import uuid4
 
-from evaluation.answers import evaluate_answers, send_scores
+from evaluation.answers import main
+from evaluation.coverage import LABELS, audit
+from evaluation.retrieval import load_dataset, original_ids
 from policy_copilot import tracing
 from policy_copilot.lexical import Hit
 from policy_copilot.model_answers import SELECT, PolicyQA, ServerModel
@@ -123,7 +129,7 @@ class TracingTests(unittest.TestCase):
         model = ServerModel.__new__(ServerModel)
         model.url, model.name = "http://model", "qwen"
         with langfuse_server() as received:
-            for text in ("[1, 2]", SECRET_TEXT):
+            for text in ("[1, 2]", SECRET_TEXT, "[4111 1111 1111 1111]"):
                 reply = Mock()
                 reply.__enter__ = lambda self: self
                 reply.__exit__ = lambda self, *args: False
@@ -131,29 +137,96 @@ class TracingTests(unittest.TestCase):
                            "usage": {"prompt_tokens": 70, "completion_tokens": 3}}
                 with patch("policy_copilot.model_answers.urlopen", return_value=reply), \
                         patch("policy_copilot.model_answers.json.load", return_value=content):
-                    self.assertEqual(model.complete(SELECT, {"question": "q"}, 9), text)
+                    self.assertEqual(model.complete(SELECT, {"question": "q", "sentences": SECRET_TEXT}, 9), text)
             tracing.client().flush()
         outputs = [fields(span)["langfuse.observation.output"] for span in spans(received)["select"]]
-        self.assertEqual(outputs, ["[1, 2]", "malformed"])
+        self.assertEqual(outputs, ["[1, 2]", "malformed", "malformed"])
+        self.assertEqual(json.loads(fields(spans(received)["select"][0])["langfuse.observation.usage_details"]),
+                         {"input": 70, "output": 3})
         self.assertNotIn(SECRET_TEXT.encode(), b"".join(body for _, body in received))
 
-    def test_an_evaluation_run_scores_every_question(self):
-        labels = {"version": "v", "split": "development", "queries": [
-            {"id": "a", "question": "When?", "relevant_ids": ["hours"]},
-            {"id": "b", "question": "Fee?", "relevant_ids": []}]}
-        with langfuse_server() as received:
-            with tracing.session("development run"):
-                report = evaluate_answers(labels, pipeline(["[1]", "YES", "[1]", "YES"]), {"hours.txt#L1-C0": "hours"})
-            with patch("evaluation.answers.audit", return_value={
-                    "queries": [{"id": "a", "missing": [], "exact_sources": True}]}), \
-                    patch.object(tracing.client(), "create_score") as create:
-                send_scores(report)
+    def test_a_failing_langfuse_package_does_not_cost_an_answer(self):
+        with langfuse_server():
+            observation = Mock(trace_id="t")
+            observation.update.side_effect = RuntimeError
+            started = Mock(__enter__=lambda self: observation, __exit__=Mock(side_effect=RuntimeError))
+            for start in (Mock(side_effect=RuntimeError), Mock(return_value=started)):
+                with patch.object(tracing.client(), "start_as_current_observation", start), \
+                        self.assertLogs("policy.tracing", "WARNING"):
+                    self.assertEqual(pipeline(["[1]", "YES"]).answer("When?")["status"], "answered")
+                    with self.assertRaises(KeyError), tracing.step("broken"):
+                        raise KeyError
+
+    def test_other_instrumentation_stays_separate(self):
+        from opentelemetry.sdk.trace import TracerProvider
+
+        shared = TracerProvider()
+        with patch("opentelemetry.trace.get_tracer_provider", return_value=shared), \
+                patch.object(shared, "add_span_processor") as add, langfuse_server():
+            self.assertIsNotNone(tracing.client())
+        add.assert_not_called()
+
+    def test_an_incomplete_setup_stops_the_start(self):
+        names = ("DenseRetriever", "MiniLMEncoder", "MiniLMReranker", "ServerModel")
+        with patch.multiple("policy_copilot.model_answers", **{name: Mock() for name in names}), \
+                patch.dict("os.environ", {"LANGFUSE_PUBLIC_KEY": "pk", "LANGFUSE_BASE_URL": ""}), \
+                self.assertRaises(ValueError):
+            PolicyQA([])
+
+    def test_scores_of_a_run_equal_the_quality_gate(self):
+        corpus, labels = load_dataset(split="development")
+        required = json.loads(LABELS.read_text(encoding="utf-8"))
+        source_of = {original: source for source, original in original_ids(corpus).items()}
+        texts = {passage["id"]: passage["text"] for passage in corpus["passages"]}
+        answers = {}
+        for number, case in enumerate(labels["queries"]):
+            chosen = [(source_of[key], sentence) for key, items in required.get(case["id"], {}).items()
+                      for sentence in items]
+            extra = next(key for key in texts if original_ids(corpus)[key] not in case["relevant_ids"])
+            # Complete, an extra source, a missing sentence, then a rejected answer.
+            kind = number % 4
+            if kind == 1 or not chosen:
+                chosen = chosen + [(extra, texts[extra].split(". ")[0].rstrip(".") + ".")]
+            elif kind == 2:
+                chosen = chosen[1:]
+            if kind == 3 or not chosen or any(text not in texts[source] for source, text in chosen):
+                answers[case["question"]] = {"status": "rejected", "answer": "", "citations": []}
+            else:
+                answers[case["question"]] = {
+                    "status": "answered", "answer": "\n".join(f"{text} [{source}]" for source, text in chosen),
+                    "citations": [{"source": key, "quote": texts[key]} for key in dict(chosen)]}
+
+        class FakeQA:
+            def __init__(self, passages):
+                pass
+
+            def answer(self, question, **options):
+                return dict(answers[question])
+
+        with langfuse_server() as received, TemporaryDirectory() as directory, \
+                patch("evaluation.answers.PolicyQA", FakeQA), redirect_stdout(io.StringIO()):
+            path = Path(directory) / "report.json"
+            with patch.object(tracing.client(), "create_score") as create:
+                main(["--output", str(path)])
             tracing.client().flush()
-        scores = {(call.kwargs["name"], call.kwargs["value"]) for call in create.call_args_list}
-        self.assertEqual(scores, {("complete answer", 1), ("correct refusal", 0)})
+            report = json.loads(path.read_text(encoding="utf-8"))
+        calls = [call.kwargs for call in create.call_args_list]
+        self.assertEqual({call["data_type"] for call in calls}, {"BOOLEAN"})
+        self.assertEqual([call["trace_id"] for call in calls], [row["trace_id"] for row in report["queries"]])
+        complete = [call["value"] for call in calls if call["name"] == "complete answer"]
+        refused = [call["value"] for call in calls if call["name"] == "correct refusal"]
+        expected = audit(report)
+        self.assertTrue(0 < expected["complete_with_exact_sources"] < expected["complete"] < len(complete))
+        self.assertTrue(0 < report["false_answers"] < len(refused))
+        self.assertEqual((len(complete), sum(complete)),
+                         (expected["answerable"], expected["complete_with_exact_sources"]))
+        self.assertEqual(refused.count(0), report["false_answers"])
         roots = spans(received)["evaluation"]
-        self.assertEqual({span.trace_id.hex() for span in roots}, {row["trace_id"] for row in report["queries"]})
-        self.assertEqual({fields(span)["session.id"] for span in roots}, {"development run"})
+        self.assertEqual(len(roots), len(calls))
+        self.assertEqual({fields(span)["langfuse.observation.input"] for span in roots},
+                         {case["id"] for case in labels["queries"]})
+        session, = {fields(span)["session.id"] for span in roots}
+        self.assertTrue(session.startswith("development "))
 
 
 if __name__ == "__main__":

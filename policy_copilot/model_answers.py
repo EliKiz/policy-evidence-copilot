@@ -91,10 +91,11 @@ class ServerModel:
                     raise ContextLimitError("The question and evidence exceed the answer model's context window") from None
                 raise
             text = (reply["choices"][0]["message"]["content"] or "").strip()
-            usage = reply.get("usage") or {}
+            usage = reply.get("usage")
+            usage = usage if isinstance(usage, dict) else {}
             step.update(
                 # Malformed output can repeat document text.
-                output=text if re.fullmatch(r"[\[\]\d,\s]+|YES|NO", text, re.I) else "malformed",
+                output=text if re.fullmatch(r"\[\s*(\d{1,3}(\s*,\s*\d{1,3})*)?\s*\]|YES|NO", text, re.I) else "malformed",
                 usage_details={"input": usage.get("prompt_tokens", 0), "output": usage.get("completion_tokens", 0)},
             )
             return text

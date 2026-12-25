@@ -51,6 +51,8 @@ def send_scores(report):
     """Score each traced question with the measures used by the quality gate."""
     complete = {row["id"]: not row["missing"] and row["exact_sources"] for row in audit(report)["queries"]}
     for row in report["queries"]:
+        if "trace_id" not in row:
+            continue
         if row["id"] in complete:
             tracing.score(row["trace_id"], "complete answer", complete[row["id"]])
         else:
