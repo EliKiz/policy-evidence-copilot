@@ -14,19 +14,29 @@ MAX_CHARS = 600
 
 
 SENTENCE_END = re.compile(r"""[.!?]["')\]\u00bb\u201d\u2019]*(?=\s)""")
-# Nested markers such as "2. a." need whitespace between their parts.
-MARKER_PART = r"(?:\d+(?:\.\d+)*|[a-z]|[ivxlc]+)\."
+MARKER_PART = r"(?:\d+(?:\.\d+)*|[a-z]|[ivxlc]{2,})\."
 LIST_MARKER = re.compile(
-    rf"\s*(?:[-*+>]\s+)*(?:(?:section|article|clause|rule)\s+)?{MARKER_PART}(?:\s+{MARKER_PART})*", re.I
-)
+    rf"\s*(?:[-*+>]\s+)*(?:(?:section|article|clause|rule)\s+)?{MARKER_PART}", re.I)
+NESTED_MARKER = re.compile(rf"\s+{MARKER_PART}", re.I)
 
 
 def sentence_ends(text, start, limit):
-    """Yield boundaries after closing punctuation, excluding line-leading markers."""
+    """Check each marker once, including nested prefixes such as '2. a.'."""
+    previous = start
+    marker = LIST_MARKER
     for match in SENTENCE_END.finditer(text, start, limit + 1):
-        line_start = max(start, text.rfind("\n", start, match.end()) + 1)
-        if match.end() <= limit and not LIST_MARKER.fullmatch(text, line_start, match.end()):
+        if match.end() > limit:
+            break
+        newline = text.rfind("\n", previous, match.end())
+        if newline >= 0:
+            previous = newline + 1
+            marker = LIST_MARKER
+        if marker is not None and marker.fullmatch(text, previous, match.end()):
+            marker = NESTED_MARKER
+        else:
+            marker = None
             yield match.end()
+        previous = match.end()
 
 
 def evidence_sentences(text):
