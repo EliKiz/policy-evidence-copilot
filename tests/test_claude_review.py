@@ -366,7 +366,7 @@ class FakeGitHub:
             self.comments.append(body)
             self._add_thread(body["body"], body["path"], body.get("line"))
         elif path == "repos/o/r/issues/1/comments":
-            comment = {"id": 5, "user": {"login": "github-actions[bot]"}, "body": body["body"],
+            comment = {"id": 5 + len(self.issue_comments), "user": {"login": "github-actions[bot]"}, "body": body["body"],
                        "html_url": "https://github.com/o/r/pull/1#issuecomment-5"}
             self.issue_comments.append(comment)
             return comment
@@ -375,8 +375,9 @@ class FakeGitHub:
         return {}
 
     def patch(self, path, body):
-        self.issue_comments[0]["body"] = body["body"]
-        return self.issue_comments[0]
+        comment = next(c for c in self.issue_comments if path.endswith(f"/comments/{c['id']}"))
+        comment["body"] = body["body"]
+        return comment
 
     def graphql(self, query, variables):
         if "resolveReviewThread" in query and "unresolve" not in query:
@@ -739,6 +740,51 @@ class FlowTests(unittest.TestCase):
         self.assertEqual(review.publish(ctx, mode="review", head=HEAD, plan=plan, raw={"summary": ""},
                                         review_ok=True), "error")
         self.assertEqual(gh.statuses[-1]["description"], "Claude returned an invalid review")
+
+    def test_second_opinion_is_one_updated_comment_that_never_touches_the_gate(self):
+        gh = FakeGitHub(files=self.files(), contents={"app.py": "a\nb\nc"},
+                        threads=[thread_node("T1", blocking("Claude's finding."))])
+        ctx = make_context(gh)
+        review.prepare(ctx, self.out, NOW)
+        self.assertNotIn("Claude's finding.", (self.out / "second-prompt.txt").read_text())
+        plan = json.loads((self.out / "plan.json").read_text())
+        before = (list(gh.statuses), gh.summary, len(gh.threads))
+        raw = {"summary": "Adds b.", "prior": [],
+               "findings": [{"path": "app.py", "line": 2, "severity": "blocking", "body": "Ping @owner."}]}
+
+        def publish(raw):
+            return review.publish_second(ctx, head=HEAD, plan=plan, raw=raw, model="m")
+
+        self.assertEqual(publish(raw), "posted")
+        self.assertIn("app.py:2", gh.issue_comments[1]["body"])
+        self.assertNotIn("@owner", gh.issue_comments[1]["body"])
+        self.assertEqual(publish(None), "error")
+        self.assertIn("not completed", gh.issue_comments[1]["body"])
+        self.assertEqual(len(gh.issue_comments), 2)
+        self.assertEqual((gh.statuses, gh.summary, len(gh.threads)), before)
+        self.assertEqual(gh.reviews, [])
+
+        gh.pr["head"]["sha"] = "b" * 40
+        self.assertEqual(publish(raw), "stale")
+        self.assertIn("not completed", gh.issue_comments[1]["body"])
+
+    def test_second_opinion_failure_leaves_the_claude_status_alone(self):
+        with mock.patch.object(review, "context_from_env") as context, contextlib.redirect_stdout(io.StringIO()):
+            os.environ["HEAD_SHA"] = HEAD
+            missing = str(self.out / "missing")
+            self.assertEqual(review.main(["publish-second", "--input", missing, "--review", missing]), 1)
+        context.return_value.set_status.assert_not_called()
+
+    def test_second_opinion_needs_a_key_and_a_maintainer(self):
+        for key, actor, expected in (("true", "owner", "true"), ("true", "stranger", "false"),
+                                     ("false", "owner", "false")):
+            with self.subTest(key=key, actor=actor):
+                output = Path(os.environ["GITHUB_OUTPUT"])
+                output.unlink(missing_ok=True)
+                os.environ.update(OPENAI_CONFIGURED=key, TRIGGERING_ACTOR=actor)
+                gh = FakeGitHub(files=self.files(), contents={})
+                self.assertEqual(review.prepare(make_context(gh), self.out, NOW), "review")
+                self.assertIn(f"second_opinion={expected}\n", output.read_text())
 
     def test_outside_contributor_daily_limit_stops_before_the_model(self):
         gh = FakeGitHub(files=self.files(), contents={}, author_association="NONE")

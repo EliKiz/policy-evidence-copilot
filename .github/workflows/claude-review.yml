@@ -5,6 +5,8 @@ name: Claude PR review
 # Pull request content is fetched through the API as data. No job checks out,
 # installs or executes pull request code. The job that holds the Claude token
 # has no GitHub permissions, and the jobs that write to GitHub have no token.
+# The optional second opinion from an OpenAI model follows the same split. It
+# posts a comment and never sets a status, so it cannot block or approve.
 on:
   pull_request_target:
     types: [opened, reopened, synchronize]
@@ -27,6 +29,7 @@ concurrency:
 
 env:
   REVIEWER: .github/claude-review/review.py
+  SECOND_MODEL: gpt-6.3-astra
 
 jobs:
   prepare:
@@ -44,6 +47,7 @@ jobs:
       mode: ${{ steps.prepare.outputs.mode }}
       head_sha: ${{ steps.prepare.outputs.head_sha }}
       model: ${{ steps.prepare.outputs.model }}
+      second_opinion: ${{ steps.prepare.outputs.second_opinion }}
     steps:
       - name: Check out the reviewer from the default branch
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -59,6 +63,7 @@ jobs:
           EVENT_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           TRIGGERING_ACTOR: ${{ github.triggering_actor }}
           CLAUDE_CONFIGURED: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
+          OPENAI_CONFIGURED: ${{ secrets.OPENAI_API_KEY != '' }}
           REVIEW_MODEL: ${{ vars.CLAUDE_REVIEW_MODEL }}
           OUTSIDER_DAILY_LIMIT: ${{ vars.CLAUDE_REVIEW_OUTSIDER_DAILY_LIMIT }}
         run: python3 -I "$REVIEWER" prepare --out "$RUNNER_TEMP/review-input"
@@ -203,3 +208,96 @@ jobs:
             args+=(--input "$RUNNER_TEMP/review-input" --review "$RUNNER_TEMP/review-output/review.json")
           fi
           python3 -I "$REVIEWER" "${args[@]}"
+
+  second-review:
+    needs: prepare
+    if: needs.prepare.outputs.mode == 'review' && needs.prepare.outputs.second_opinion == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions: {}
+    steps:
+      - name: Load the review input
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: claude-review-input
+          path: ${{ runner.temp }}/review-input
+
+      # One API request without tools: the model can only return JSON.
+      - name: Ask the second model for a review
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: |
+          input="$RUNNER_TEMP/review-input"
+          mkdir -p "$RUNNER_TEMP/second-output"
+          cd "$RUNNER_TEMP"
+          jq -n --arg model "$SECOND_MODEL" --rawfile instructions "$input/instructions.md" \
+            --rawfile prompt "$input/second-prompt.txt" --slurpfile schema "$input/schema.json" '{
+              model: $model, instructions: $instructions, input: $prompt, store: false,
+              reasoning: {effort: "medium"}, max_output_tokens: 32000,
+              text: {format: {type: "json_schema", name: "review", strict: true, schema: $schema[0]}}
+            }' > second-request.json
+          # The key goes through stdin, not the process arguments.
+          code=$(printf 'Authorization: Bearer %s' "$(tr -d '[:space:]' <<< "$OPENAI_API_KEY")" |
+            curl -sS --max-time 780 -o second-response.json -w '%{http_code}' -H @- \
+              -H 'Content-Type: application/json' --data-binary @second-request.json \
+              https://api.openai.com/v1/responses) || code=000
+          if [[ "$code" != 200 ]]; then
+            echo "::error::The OpenAI API request failed with HTTP status $code."
+            exit 1
+          fi
+          # Never print the response: it can quote pull request content.
+          if ! jq -ce 'select(.status == "completed") | [.output[] | select(.type == "message") | .content[]
+              | select(.type == "output_text") | .text] | add | fromjson | objects' \
+              second-response.json > "$RUNNER_TEMP/second-output/review.json" 2> /dev/null; then
+            echo "::error::The second model returned no complete review."
+            exit 1
+          fi
+
+      - name: Save the second review
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: second-review-output
+          path: ${{ runner.temp }}/second-output
+          retention-days: 1
+          overwrite: true
+          if-no-files-found: error
+
+  publish-second:
+    needs: [prepare, second-review]
+    # Also runs when the second review failed, so an older comment does not pass for a current one.
+    if: >-
+      !cancelled() && needs.prepare.outputs.mode == 'review' &&
+      needs.prepare.outputs.second_opinion == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Check out the reviewer from the default branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/claude-review
+
+      - name: Load the review input
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: claude-review-input
+          path: ${{ runner.temp }}/review-input
+
+      - name: Load the second review
+        if: needs.second-review.result == 'success'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: second-review-output
+          path: ${{ runner.temp }}/second-output
+
+      - name: Update the second opinion comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr }}
+          HEAD_SHA: ${{ needs.prepare.outputs.head_sha }}
+        run: >-
+          python3 -I "$REVIEWER" publish-second --input "$RUNNER_TEMP/review-input"
+          --review "$RUNNER_TEMP/second-output/review.json"

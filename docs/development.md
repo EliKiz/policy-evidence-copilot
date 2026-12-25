@@ -26,13 +26,25 @@ are in English. AI assistance is disclosed in the commit history.
 
 A daily Codex task selects one backlog item and prepares a pull request. It
 merges only when GitHub shows the required checks green on the PR head
-commit: the Python tests, `Claude approval` and `Claude review`. When Claude reports a
-finding, Codex fixes the code and pushes. If it disagrees, it replies in the
-thread with its reasoning and leaves the decision to the maintainer. Codex
-never resolves or unresolves Claude threads, edits bot comments, re-runs or
-dispatches the review, or changes `.github/claude-review/` or the review
-workflow in a feature pull request. If a check is pending, failed or
-unavailable, the pull request stays open.
+commit: the Python tests, `Claude approval` and `Claude review`. If a check is
+pending, failed or unavailable, the pull request stays open.
+
+## Review findings
+
+These rules apply to every agent that writes code here, including Codex and
+Claude Code. The agent that wrote the pull request fixes Claude's findings
+itself and pushes. It stops after three rounds of fixes on one pull request:
+if findings are still open, it leaves the pull request open and tells the
+maintainer what remains. If it disagrees with a finding, it replies in the
+thread with its reasoning and leaves the decision to the maintainer.
+
+Findings in the `Second opinion` comment are advisory. The agent checks each
+one against the code, fixes the real ones in the same rounds and names the
+ones it rejected in the pull request.
+
+An agent never resolves or unresolves Claude threads, edits bot comments,
+re-runs or dispatches the review, or changes `.github/claude-review/` or the
+review workflow in a feature pull request.
 
 ## Independent Claude review
 
@@ -90,6 +102,15 @@ threads, without calling the model, and cannot approve a commit whose review
 had findings. If anyone else, such as the pull request author, resolves a
 thread of either severity, the bot reopens it.
 
+**Second opinion.** Claude writes much of the code here, so the same model
+can miss its own mistakes. When the `OPENAI_API_KEY` secret is set, OpenAI's
+`gpt-6.3-astra` reviews the same diff with the same instructions and rules. It
+does not see Claude's findings. Its result is one pull request comment, updated
+on each commit. It sets no status, so it neither blocks nor approves a merge.
+The call is a single API request without tools. The job that holds the key has
+no GitHub permissions. The API bills per token, so only pushes and runs by
+people with write access start it.
+
 **Outside contributors.** Their pull requests are reviewed automatically.
 To protect the subscription allowance, automatic reviews of a pull request
 from someone without write access are limited to 5 per day (repository
@@ -123,6 +144,8 @@ push to this repository or merge: only people with write access can.
 
 6. In Settings → Actions → General, enable **Allow GitHub Actions to create
    and approve pull requests**. Keep default workflow permissions read-only.
+7. Optional: add an OpenAI API key as the Actions secret `OPENAI_API_KEY` to
+   turn on the second opinion. Without it those jobs are skipped.
 
 Run the reviewer's tests with the rest of the suite:
 `python3 -m unittest discover -s tests -v`.
