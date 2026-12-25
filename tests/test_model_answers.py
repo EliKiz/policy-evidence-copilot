@@ -270,3 +270,22 @@ class CitedAnswerTests(unittest.TestCase):
                 self.assertEqual(result["status"], expected)
                 self.assertEqual(len(result["citations"]), 2 if expected == "answered" else 0)
                 self.assertEqual(model.complete.call_count, 3)
+
+    def test_clause_labels_stay_with_their_verbatim_evidence(self):
+        for marker in ("2.", "1.9.", "a.", "- 3.", "Section 4.", "Clause IV.", "2. a.", "Section 3. ii."):
+            with self.subTest(marker=marker):
+                rule = f"{marker}  Bring a current pass."
+                hit = Hit("rules#1", f"General terms.\n{rule} Ask at reception.", 1)
+                model = Mock()
+                model.complete.side_effect = ["[2]", "YES"]
+                result = answer_from_evidence("What should I bring?", [hit], model)
+                choices = model.complete.call_args_list[0].args[1]["sentences"]
+                self.assertEqual([c["text"] for c in choices], ["General terms.", rule, "Ask at reception."])
+                self.assertEqual(result["answer"], f"{rule} [rules#1]")
+                self.assertEqual(result["citations"][0]["quote"], hit.text)
+
+    def test_quote_ends_a_sentence_and_inline_numbers_still_split(self):
+        hit = Hit("rule", 'Use “Gate 1.” Go to desk 2. Show ID.', 1)
+        self.model.complete.side_effect = ["[2]", "YES"]
+        result = answer_from_evidence("Which desk?", [hit], self.model)
+        self.assertEqual(result["answer"], "Go to desk 2. [rule]")

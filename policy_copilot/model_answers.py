@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 
 from policy_copilot.dense_retrieval import DenseRetriever, MiniLMEncoder
+from policy_copilot.ingest import evidence_sentences
 from policy_copilot.reranking import MiniLMReranker, rerank_hits
 
 
@@ -82,11 +83,7 @@ def withheld(reason):
 def answer_from_evidence(question, hits, model, *, diagnose_rejections=False, dense_first=None):
     if not hits or not question.strip():
         return withheld("no_evidence")
-    excerpts = []
-    for hit in hits:
-        for sentence in re.split(r"(?<=[.!?])\s+", hit.text.strip()):
-            if sentence:
-                excerpts.append((hit, sentence))
+    excerpts = [(hit, sentence) for hit in hits for sentence in evidence_sentences(hit.text)]
     choices = [{"id": number, "text": sentence} for number, (_, sentence) in enumerate(excerpts, 1)]
     draft = model.complete(SELECT, {"question": question, "sentences": choices}, 96)
     try:

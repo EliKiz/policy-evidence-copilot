@@ -5,7 +5,7 @@ import time
 import unittest
 
 from policy_copilot.lexical import Retriever
-from policy_copilot.ingest import MAX_CHARS, build_corpus, chunks, ingest
+from policy_copilot.ingest import MAX_CHARS, build_corpus, chunks, evidence_sentences, ingest
 
 
 class IngestionTests(unittest.TestCase):
@@ -54,6 +54,12 @@ class IngestionTests(unittest.TestCase):
                     self.assertTrue(excerpt.startswith(marker) and excerpt.endswith("today."))
         quoted = 'He said "stop." ' * 60
         self.assertTrue(all(item[2].endswith('"stop."') for item in chunks(quoted)))
+
+    def test_repeated_roman_markers_keep_the_rule_and_stop_at_normal_text(self):
+        rule = "i. " * 150 + "Bring your pass."
+        text = rule + " Go to desk 2. Show ID."
+        self.assertEqual(list(evidence_sentences(text)), [rule, "Go to desk 2.", "Show ID."])
+        self.assertEqual(next(chunks(text + " " + "x" * MAX_CHARS))[2], text)
 
     def test_long_single_line_is_scanned_only_near_the_chunk(self):
         text = "a. " * 1_000_000

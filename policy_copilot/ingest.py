@@ -14,9 +14,40 @@ MAX_CHARS = 600
 
 
 SENTENCE_END = re.compile(r"""[.!?]["')\]\u00bb\u201d\u2019]*(?=\s)""")
-# Clause numbers and list markers that start a line: "2.", "1.9.", "a.", "- 3.", "Section 4."
+MARKER_PART = r"(?:\d+(?:\.\d+)*|[a-z]|[ivxlc]{2,})\."
 LIST_MARKER = re.compile(
-    r"\s*(?:[-*+>]\s+)*(?:(?:section|article|clause|rule)\s+)?(?:\d+(?:\.\d+)*|[a-z]|[ivxlc]+)\.", re.I)
+    rf"\s*(?:[-*+>]\s+)*(?:(?:section|article|clause|rule)\s+)?{MARKER_PART}", re.I)
+NESTED_MARKER = re.compile(rf"\s+{MARKER_PART}", re.I)
+
+
+def sentence_ends(text, start, limit):
+    """Check each marker once, including nested prefixes such as '2. a.'."""
+    previous = start
+    marker = LIST_MARKER
+    for match in SENTENCE_END.finditer(text, start, limit + 1):
+        if match.end() > limit:
+            break
+        newline = text.rfind("\n", previous, match.end())
+        if newline >= 0:
+            previous = newline + 1
+            marker = LIST_MARKER
+        if marker is not None and marker.fullmatch(text, previous, match.end()):
+            marker = NESTED_MARKER
+        else:
+            marker = None
+            yield match.end()
+        previous = match.end()
+
+
+def evidence_sentences(text):
+    """Keep clause labels and internal whitespace in verbatim excerpts."""
+    start = 0
+    for end in sentence_ends(text, 0, len(text)):
+        yield text[start:end].strip()
+        start = end
+    tail = text[start:].strip()
+    if tail:
+        yield tail
 
 
 def split_point(text, start, limit):
@@ -24,13 +55,7 @@ def split_point(text, start, limit):
     paragraph = text.rfind("\n\n", start + 1, limit + 2)
     if paragraph != -1:
         return paragraph
-    sentence = None
-    for match in SENTENCE_END.finditer(text, start, limit + 1):
-        # A chunk never starts inside a line marker, so searching back to its start is enough.
-        line_start = max(start, text.rfind("\n", start, match.end()) + 1)
-        # The period in a marker such as "2." does not end a sentence.
-        if match.end() <= limit and not LIST_MARKER.fullmatch(text, line_start, match.end()):
-            sentence = match.end()
+    sentence = max(sentence_ends(text, start, limit), default=None)
     if sentence is not None:
         return sentence
     line = text.rfind("\n", start + 1, limit + 1)
