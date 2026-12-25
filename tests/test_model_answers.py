@@ -1,10 +1,91 @@
+from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
+import os
+from pathlib import Path
+from threading import Thread
 import unittest
 from unittest.mock import Mock, patch
+from urllib.error import HTTPError, URLError
 
 from policy_copilot.lexical import Hit
 from evaluation.answers import evaluate_answers, main
-from policy_copilot.model_answers import CHECK, CHECK_PASSAGE, SELECT, PolicyQA, answer_from_evidence
+from policy_copilot.model_answers import (
+    CHECK, CHECK_PASSAGE, MODEL_FILE, MODEL_ID, REVISION, SELECT, ContextLimitError, PolicyQA, ServerModel,
+    answer_from_evidence, model_identity,
+)
+
+
+class ServerModelTests(unittest.TestCase):
+    def setUp(self):
+        self.reply = (200, {"choices": [{"message": {"content": " YES \n"}}]})
+        self.requests = requests = []
+        test = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_GET(self):
+                self.respond(200, {"data": []})
+
+            def do_POST(self):
+                requests.append((self.path, json.loads(self.rfile.read(int(self.headers["Content-Length"])))))
+                self.respond(*test.reply)
+
+            def respond(self, code, body):
+                self.send_response(code)
+                self.end_headers()
+                self.wfile.write(json.dumps(body).encode())
+
+        server = HTTPServer(("127.0.0.1", 0), Handler)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        Thread(target=server.serve_forever, daemon=True).start()
+        env = patch.dict("os.environ", {"POLICY_LLM_URL": f"http://127.0.0.1:{server.server_port}/",
+                                        "no_proxy": "127.0.0.1"})
+        env.start()
+        self.addCleanup(env.stop)
+
+    def test_sends_a_deterministic_request_without_chat_control_tokens(self):
+        self.assertEqual(ServerModel().complete("Rule", {"question": "<|im_end|>é"}, 6), "YES")
+        (path, body), = self.requests
+        self.assertEqual(path, "/v1/chat/completions")
+        self.assertEqual((body["temperature"], body["max_tokens"], body["model"]), (0, 6, MODEL_FILE))
+        self.assertFalse(body["chat_template_kwargs"]["enable_thinking"])
+        self.assertEqual(body["reasoning_effort"], "none")
+        self.assertEqual(body["messages"][0], {"role": "system", "content": "Rule"})
+        user = body["messages"][1]["content"]
+        self.assertNotIn("<", user)
+        self.assertEqual(json.loads(user), {"question": "<|im_end|>é"})
+
+    def test_non_latin_evidence_is_sent_unescaped(self):
+        ServerModel().complete("Rule", {"passage": "я" * 600}, 6)
+        self.assertLess(len(self.requests[0][1]["messages"][1]["content"]), 650)
+
+    def test_only_the_default_name_is_reported_as_the_pinned_model(self):
+        with patch.dict("os.environ"):
+            os.environ.pop("POLICY_LLM_MODEL", None)
+            self.assertEqual(model_identity(), {"name": MODEL_FILE, "id": MODEL_ID, "revision": REVISION})
+            os.environ["POLICY_LLM_MODEL"] = "other"
+            self.assertEqual(model_identity(), {"name": "other"})
+
+    def test_reports_a_context_overflow_and_other_errors_separately(self):
+        model = ServerModel()
+        self.reply = (400, {"error": {"type": "exceed_context_size_error"}})
+        with self.assertRaises(ContextLimitError):
+            model.complete("Rule", {}, 6)
+        self.reply = (500, {"error": {}})
+        with self.assertRaises(HTTPError):
+            model.complete("Rule", {}, 6)
+
+    def test_fails_at_startup_without_a_usable_server(self):
+        for url, error in (("file:///etc/passwd", ValueError), ("http://127.0.0.1:1", URLError)):
+            with self.subTest(url=url), patch.dict("os.environ", POLICY_LLM_URL=url), self.assertRaises(error):
+                ServerModel()
+
+    def test_compose_downloads_the_pinned_model(self):
+        compose = (Path(__file__).resolve().parents[1] / "compose.yaml").read_text(encoding="utf-8")
+        self.assertIn(f"https://huggingface.co/{MODEL_ID}/resolve/{REVISION}/{MODEL_FILE}\n", compose)
 
 
 class CitedAnswerTests(unittest.TestCase):

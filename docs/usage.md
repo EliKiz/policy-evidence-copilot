@@ -124,9 +124,50 @@ replaces the local corpus. Recreate the API with the same `POLICY_CORPUS`
 setting after updates. Running the first startup command with that variable
 unset selects Riverglass again.
 
+## Develop locally
+
+Run the API from your checkout and keep only the answer model in Docker. Its
+server listens on `127.0.0.1:8081`, where the API and the command line look for it
+by default.
+
+```sh
+docker compose up --detach --wait --wait-timeout 900 llm
+```
+
+Docker on a Mac cannot use the GPU, but [Ollama](https://ollama.com/download) can.
+Install it as a normal Mac application, then use it instead of the command above.
+It runs the same model file.
+
+```sh
+ollama pull hf.co/unsloth/Qwen3.5-4B-GGUF:Q4_K_M
+export POLICY_LLM_URL=http://127.0.0.1:11434
+export POLICY_LLM_MODEL=hf.co/unsloth/Qwen3.5-4B-GGUF:Q4_K_M
+```
+
+In the Ollama settings, set the context length to at least 16k. With a shorter one,
+Ollama can cut a long request without an error.
+
+Then install the Python packages as described in the next two sections and start the
+API, or measure the answers with your local model:
+
+```sh
+python -m evaluation.answers --output report.json
+python -m evaluation.coverage report.json
+```
+
+On the held-out questions, Ollama and the pinned llama.cpp server gave the same
+scores. Another model, build or machine can still change single answers, so compare
+releases on one setup.
+
+To move to a server, set the same two variables to any OpenAI-compatible endpoint in
+your network, such as vLLM on a GPU machine. Questions and document passages are sent
+there. Requests carry no API key, so do not expose the endpoint. For the Compose API,
+use an address that works from inside the container, not `127.0.0.1`.
+
 ## Run without Docker
 
-Use Python 3.11 on Linux. Inference runs on CPU.
+Start an answer model server as described above. Use Python 3.11 on Linux.
+Inference runs on CPU.
 
 ```sh
 python3.11 -m venv .venv
