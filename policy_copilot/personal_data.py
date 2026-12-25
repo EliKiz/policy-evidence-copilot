@@ -3,7 +3,10 @@
 import re
 from unicodedata import normalize
 
-DATE = re.compile(r"\b(?:\d{4}-\d{2}-\d{2}|\d{1,2}[./]\d{1,2}[./]\d{4})(?:[ T]\d{1,2}:\d{2}(?::\d{2})?)?\b")
+DATE = re.compile(r"(?<![\w-])(?:\d{4}-\d{2}-\d{2}|\d{1,2}[./]\d{1,2}[./]\d{4})(?:[ T]\d{1,2}:\d{2}(?::\d{2})?)?(?![\w-])")
+# One dash between two plain amounts, such as "5000 - 10000", and no further digit groups.
+AMOUNT = r"[1-9]\d{0,6}(?:\.\d{2})?"
+AMOUNT_RANGE = re.compile(rf"(?<![\d+(./-])(?<![\d)] ){AMOUNT} ?- ?{AMOUNT}(?![\d./-]*\d| ?-? ?\(?\d)")
 WORD = r"[^\W\d_][\w.'’-]*"
 CAPITALIZED = r"(?=[^\W\d_a-z])" + WORD
 # "My name is wrong on the card" is a policy question.
@@ -28,5 +31,5 @@ def find_personal_data(text):
     """Return the kinds of personal data in the text, never the values."""
     # Pasted text brings non-breaking spaces, en dashes and full-width digits.
     text = re.sub(r"[\u2010-\u2015\u2212]", "-", normalize("NFKC", text).replace("’", "'"))
-    text = DATE.sub("a date", re.sub(r"\s+", " ", text))
+    text = AMOUNT_RANGE.sub("a range", DATE.sub("a date", re.sub(r"\s+", " ", text)))
     return [kind for kind, pattern in PATTERNS.items() if pattern.search(text)]
