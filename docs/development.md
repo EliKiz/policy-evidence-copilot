@@ -118,7 +118,8 @@ push to this repository or merge: only people with write access can.
 5. In [Rules](https://github.com/EliKiz/policy-evidence-copilot/settings/rules),
    add a branch ruleset for `master`: require a pull request before merging,
    block force pushes, and require the status checks `Claude approval` (GitHub Actions), `Claude review`,
-   `test (3.11)`, `test (3.12)` and `test (3.13)`. Leave the bypass list empty
+   `test (3.11)`, `test (3.12)`, `test (3.13)`, `Retrieval quality` and
+   `Answer quality`. Leave the bypass list empty
    so the gate also applies to the maintainer account that Codex uses.
 
 6. In Settings → Actions → General, enable **Allow GitHub Actions to create

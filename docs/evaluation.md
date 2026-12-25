@@ -51,6 +51,20 @@ the first one higher.
 python -m evaluation.retrieval --retriever compare --rerank --split held-out
 ```
 
+## Merge gates
+
+Two checks protect quality on every pull request. Both use the development
+questions only, so nobody tunes the system to the held-out ones.
+
+| Check | Fails when |
+|---|---|
+| `Retrieval quality` | A labeled passage is missing from the reranked top five for any answerable question |
+| `Answer quality` | Fewer than 13 of 16 answers are complete, a displayed answer omits a required sentence, or an unanswerable question gets an answer |
+
+A pull request that changes nothing either check measures passes at once. When
+the number of complete answers rises, raise the threshold in
+`evaluation/coverage.py` with it. Do not lower a threshold to make a pull request pass.
+
 ## Limits
 
 - The corpus is tiny. Vector search returns 20 of 30 passages, so high retrieval

@@ -1,14 +1,6 @@
 name: Cited answer evaluation
 on:
-  pull_request:
-    paths:
-      - 'evaluation/**'
-      - 'policy_copilot/**'
-      - 'requirements/**'
-      - 'tests/test_api.py'
-      - 'tests/test_sentence_coverage.py'
-      - 'data/**'
-      - '.github/workflows/answer-evaluation.yml'
+  pull_request:  # No path filter: a required check that never starts would block the pull request.
   push:
     branches: [master]
     paths:
@@ -24,7 +16,36 @@ permissions:
   contents: read
 
 jobs:
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.diff.outputs.run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - id: diff
+        # On pull requests HEAD is the merge commit and HEAD^1 is the base branch.
+        # Keep this list equal to the push paths above. A failed diff runs the evaluation.
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]] && git diff --quiet HEAD^1 HEAD -- \
+            'evaluation' \
+            'policy_copilot' \
+            'requirements' \
+            'tests/test_api.py' \
+            'tests/test_sentence_coverage.py' \
+            'data' \
+            '.github/workflows/answer-evaluation.yml'; then
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+
   evaluate:
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -84,3 +105,17 @@ jobs:
           if report["answered_with_relevant_citations"] < 11 or report["unverified_outputs"] > 0:
               sys.exit("Expected at least eleven answers with relevant citations and no malformed output")
           PYTHON
+
+  gate:
+    name: Answer quality
+    needs: [changes, evaluate]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Pass only if the evaluation passed or had nothing to check
+        env:
+          RESULT: ${{ needs.changes.outputs.run }} ${{ needs.evaluate.result }}
+        run: |
+          echo "Evaluation needed, result: $RESULT"
+          [[ "$RESULT" == "true success" || "$RESULT" == "false skipped" ]]

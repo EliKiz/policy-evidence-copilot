@@ -147,6 +147,15 @@ def build_report(corpus, labels, method, candidate_ids, ranked_ids):
     }
 
 
+def check_development(report):
+    """Require every labeled passage in the top five for every answerable development question."""
+    if report["split"] != "development":
+        raise ValueError("Expected a development report")
+    missed = [row["id"] for row in report["queries"] if row["relevant_ids"] and row["recall_at_5"] < 1]
+    if missed:
+        raise ValueError("Relevant passages missing from the top five for " + ", ".join(missed))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--retriever", choices=("lexical", "dense", "compare"), default="lexical")
