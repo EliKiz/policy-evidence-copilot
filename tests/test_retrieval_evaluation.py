@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from evaluation.retrieval import evaluate, load_dataset, main
+from evaluation.retrieval import build_report, check_development, evaluate, load_dataset, main
 
 
 class StubEncoder:
@@ -18,6 +18,23 @@ class StubEncoder:
 
 
 class RetrievalBenchmarkTests(unittest.TestCase):
+    def test_development_gate_needs_every_relevant_passage_in_the_top_five(self):
+        corpus = {"version": "v1", "passages": [{}] * 7}
+        labels = {"split": "development", "queries": [
+            {"id": "both", "question": "q", "relevant_ids": ["a", "b"]},
+            {"id": "unanswerable", "question": "q", "relevant_ids": []},
+        ]}
+
+        def report(ranked):
+            return build_report(corpus, labels, "dense_reranked", [ranked] * 2, [ranked] * 2)
+
+        check_development(report(["a", "c", "d", "e", "b"]))
+        with self.assertRaisesRegex(ValueError, "for both$"):
+            check_development(report(["a", "c", "d", "e", "f", "b"]))
+        labels["split"] = "held-out"
+        with self.assertRaises(ValueError):
+            check_development(report(["a", "b"]))
+
     def test_compare_cli_reports_two_retrievers_on_the_same_queries(self):
         with tempfile.TemporaryDirectory() as tmp:
             index = Path(tmp) / "index.json"
