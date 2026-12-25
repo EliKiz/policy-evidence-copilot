@@ -131,9 +131,9 @@ def audit(report):
 
 
 # Current results on the development questions, not targets. Tighten them when answers improve.
-MIN_COMPLETE = 53
-MAX_INCOMPLETE = 6
-MAX_FALSE_ANSWERS = 10
+MIN_COMPLETE = 55
+MAX_INCOMPLETE = 5
+MAX_FALSE_ANSWERS = 1
 
 
 def check_development(report, coverage):

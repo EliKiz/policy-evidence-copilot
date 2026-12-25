@@ -1,5 +1,6 @@
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
+import os
 from pathlib import Path
 from threading import Thread
 import unittest
@@ -10,7 +11,7 @@ from policy_copilot.lexical import Hit
 from evaluation.answers import evaluate_answers, main
 from policy_copilot.model_answers import (
     CHECK, CHECK_PASSAGE, MODEL_FILE, MODEL_ID, REVISION, SELECT, ContextLimitError, PolicyQA, ServerModel,
-    answer_from_evidence,
+    answer_from_evidence, model_identity,
 )
 
 
@@ -51,10 +52,22 @@ class ServerModelTests(unittest.TestCase):
         self.assertEqual(path, "/v1/chat/completions")
         self.assertEqual((body["temperature"], body["max_tokens"], body["model"]), (0, 6, MODEL_FILE))
         self.assertFalse(body["chat_template_kwargs"]["enable_thinking"])
+        self.assertEqual(body["reasoning_effort"], "none")
         self.assertEqual(body["messages"][0], {"role": "system", "content": "Rule"})
         user = body["messages"][1]["content"]
         self.assertNotIn("<", user)
         self.assertEqual(json.loads(user), {"question": "<|im_end|>é"})
+
+    def test_non_latin_evidence_is_sent_unescaped(self):
+        ServerModel().complete("Rule", {"passage": "я" * 600}, 6)
+        self.assertLess(len(self.requests[0][1]["messages"][1]["content"]), 650)
+
+    def test_only_the_default_name_is_reported_as_the_pinned_model(self):
+        with patch.dict("os.environ"):
+            os.environ.pop("POLICY_LLM_MODEL", None)
+            self.assertEqual(model_identity(), {"name": MODEL_FILE, "id": MODEL_ID, "revision": REVISION})
+            os.environ["POLICY_LLM_MODEL"] = "other"
+            self.assertEqual(model_identity(), {"name": "other"})
 
     def test_reports_a_context_overflow_and_other_errors_separately(self):
         model = ServerModel()

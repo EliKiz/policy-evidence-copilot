@@ -14,8 +14,8 @@ answer the question. If not, the user gets a refusal instead of a guess.
 
 ## Try it
 
-You need Docker with Compose v2 and several GB of disk space. The answer model
-alone takes about 6 GB of memory. The first start downloads the models.
+You need Docker with Compose v2, about 8 GB of memory for Docker and several GB of
+disk space. The first start downloads the models. The answer model is a 2.7 GB file.
 
 ```sh
 docker compose up --build --wait --wait-timeout 900
@@ -47,19 +47,19 @@ flowchart LR
 ```
 
 Everything runs locally on CPU: MiniLM embeddings, a MiniLM cross-encoder and
-Qwen2.5-1.5B-Instruct. FastAPI serves the API and web interface, Qdrant searches
+Qwen3.5-4B in a separate llama.cpp server. FastAPI serves the API and web interface, Qdrant searches
 the bundled library, and a Redis worker indexes uploads in the background.
 
 ## Results
 
 | Questions | Complete answers with the right sources | Unanswerable, correctly refused |
 |---|---:|---:|
-| Development | 53 of 73 | 10 of 20 |
-| Held-out | 11 of 16 | 3 of 4 |
+| Development | 55 of 73 | 19 of 20 |
+| Held-out | 15 of 16 | 4 of 4 |
 
 Measured on 299 synthetic passages with copies, outdated rules and similar
-products. The main weakness is visible: half of the unanswerable development
-questions still get a related quote instead of a refusal. CI blocks changes that
+products. The main weakness is visible: some answers still add an outdated rule or
+a rule for another product next to the right one. CI blocks changes that
 make these development results worse. The held-out questions were seen during
 development and while the documents were written, so this is a regression check,
 not an unbiased benchmark or a quality guarantee. [Evaluation](docs/evaluation.md) covers the

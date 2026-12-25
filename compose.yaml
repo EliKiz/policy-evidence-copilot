@@ -27,7 +27,7 @@ services:
       - --port
       - "8080"
       - --ctx-size
-      - "8192"
+      - "16384"
       - --parallel
       - "1"
       - --threads
@@ -60,6 +60,9 @@ services:
       POLICY_SEARCH: qdrant
       POLICY_LLM_URL: ${POLICY_LLM_URL:-http://llm:8080}
       POLICY_LLM_MODEL: ${POLICY_LLM_MODEL:-Qwen3.5-4B-Q4_K_M.gguf}
+      LANGFUSE_BASE_URL: ${LANGFUSE_BASE_URL:-}
+      LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
+      LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
       POLICY_REDIS_URL: redis://redis:6379/0
       POLICY_SAVE_LIBRARY: "${POLICY_SAVE_LIBRARY:-0}"
       POLICY_CORPUS: ${POLICY_CORPUS:-data/retrieval_v1/corpus.json}

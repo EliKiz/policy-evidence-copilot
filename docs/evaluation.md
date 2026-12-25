@@ -17,29 +17,39 @@ runs in CI on CPU.
 
 ## Answers
 
-Results of the [December 25 run](https://github.com/EliKiz/policy-evidence-copilot/actions/runs/51733759736).
-After it, two questions (`q80`, `q85`) were relabeled as answerable, because the
-documents say that the matter is still open and the system quoted exactly that.
-This raised both development scores: before it, they were 51 of 71 and 10 of 22.
+Results of the [December 25 run](https://github.com/EliKiz/policy-evidence-copilot/actions/runs/51745522010)
+with Qwen3.5-4B in 4-bit quantization (Q4_K_M).
 
 | Split | Complete answers with exact sources | Unanswerable questions refused |
 |---|---:|---:|
-| Development | 53 of 73 | 10 of 20 |
-| Held-out | 11 of 16 | 3 of 4 |
+| Development | 55 of 73 | 19 of 20 |
+| Held-out | 15 of 16 | 4 of 4 |
 
-On the earlier 30 passages the same system completed 13 of 16 development
-answers and refused all five unanswerable questions. The larger set shows two
-weaknesses that the small one hid:
+The model was chosen on the development questions. The held-out questions were run
+only for the chosen one. Evaluation time includes model loading and search on a
+GitHub runner with four threads.
 
-- **False answers.** Half of the unanswerable development questions get a related
-  quote instead of a refusal. Asked for the interest rate on a term deposit, the
-  system quotes the early withdrawal penalty.
-- **Outdated and extra sources.** The model sometimes cites an archived rule or a
-  rule for another product, alone or next to the right one.
+| Answer model | Complete | False answers | Malformed | Time |
+|---|---:|---:|---:|---:|
+| Qwen2.5-1.5B, full precision (previous) | 53 of 73 | 10 of 20 | 0 | 795 s |
+| Qwen2.5-1.5B, 8-bit | 22 of 73 | 10 of 20 | 0 | 1,090 s |
+| Qwen3-1.7B, 8-bit | 13 of 73 | 0 of 20 | 36 | 616 s |
+| Qwen3.5-2B, 8-bit | 40 of 73 | 3 of 20 | 0 | 331 s |
+| **Qwen3.5-4B, 4-bit** | **55 of 73** | **1 of 20** | **0** | **567 s** |
 
-Of the nine answerable development questions that were refused, one lacked its
-passages in the top five. The other eight were lost when the model selected
-sentences or checked its own selection.
+The first row ran in Transformers and the others in llama.cpp, all with the same
+prompts. The prompts were written for Qwen2.5-1.5B, so this does not rank the models
+in general.
+
+What remains:
+
+- **Outdated and extra sources.** Thirteen answers miss a source or add a wrong one.
+  Five of them cite an archived rule next to the current one.
+- **Refusals.** Four answerable questions were refused. Two of them lacked a passage
+  in the top five.
+
+Two questions (`q80`, `q85`) were relabeled as answerable after the first run on
+this corpus, because the documents say that the matter is still open.
 
 ```sh
 python -m evaluation.answers --split held-out --output report.json
@@ -80,7 +90,7 @@ the current results. They are not targets.
 | Check | Fails when |
 |---|---|
 | `Retrieval quality` | More than 4 of 73 questions miss a labeled passage in the reranked top five |
-| `Answer quality` | Fewer than 53 of 73 answers are complete with exact sources, more than 6 displayed answers omit a required sentence, more than 10 of 20 unanswerable questions get an answer, or any output is malformed |
+| `Answer quality` | Fewer than 55 of 73 answers are complete with exact sources, more than 5 displayed answers omit a required sentence, more than 1 of 20 unanswerable questions gets an answer, or any output is malformed |
 
 A pull request that changes nothing either check measures passes at once. When a
 result improves, tighten its limit in `evaluation/coverage.py` or

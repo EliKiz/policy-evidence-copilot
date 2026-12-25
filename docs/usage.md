@@ -36,6 +36,20 @@ The `models` volume caches downloads and `corpus` stores the embedding index and
 any ingested document text. Both survive `docker compose down`. Adding
 `--volumes` deletes them, including the ingested text.
 
+## Personal data in questions
+
+The API refuses a question that seems to contain an email address, a number of nine
+or more digits in one group or split by spaces or dashes, or a name introduced by words such as "Mr." or "my name is". It
+returns HTTP 422 and asks for a general question. The value is not logged, repeated
+or sent to the answer model.
+
+This catches common mistakes, not everything. It accepts a range of two
+round amounts such as "5000-10000", so it misses an identifier that looks the same.
+It also misses names without such words,
+street addresses and details that identify someone together. Uploaded documents and
+command line questions are not checked. Add a local entity recognizer, such as
+Presidio, before you connect a model outside your own network.
+
 ## Indexing jobs
 
 In Compose, the API and worker communicate through a private Redis service.
@@ -110,9 +124,81 @@ replaces the local corpus. Recreate the API with the same `POLICY_CORPUS`
 setting after updates. Running the first startup command with that variable
 unset selects Riverglass again.
 
+## Develop locally
+
+Run the API from your checkout and keep only the answer model in Docker. Its
+server listens on `127.0.0.1:8081`, where the API and the command line look for it
+by default.
+
+```sh
+docker compose up --detach --wait --wait-timeout 900 llm
+```
+
+Docker on a Mac cannot use the GPU, but [Ollama](https://ollama.com/download) can.
+Install it as a normal Mac application, then use it instead of the command above.
+It runs the same model file.
+
+```sh
+ollama pull hf.co/unsloth/Qwen3.5-4B-GGUF:Q4_K_M
+export POLICY_LLM_URL=http://127.0.0.1:11434
+export POLICY_LLM_MODEL=hf.co/unsloth/Qwen3.5-4B-GGUF:Q4_K_M
+```
+
+In the Ollama settings, set the context length to at least 16k. With a shorter one,
+Ollama can cut a long request without an error.
+
+Then install the Python packages as described in the next two sections and start the
+API, or measure the answers with your local model:
+
+```sh
+python -m evaluation.answers --output report.json
+python -m evaluation.coverage report.json
+```
+
+On the held-out questions, Ollama and the pinned llama.cpp server gave the same
+scores. Another model, build or machine can still change single answers, so compare
+releases on one setup.
+
+To move to a server, set the same two variables to any OpenAI-compatible endpoint in
+your network, such as vLLM on a GPU machine. Questions and document passages are sent
+there. Requests carry no API key, so do not expose the endpoint. For the Compose API,
+use an address that works from inside the container, not `127.0.0.1`.
+
+## Trace answers with Langfuse
+
+[Langfuse](https://langfuse.com) shows each question as a trace: which passages the
+search and the reranker returned, which sentences the model picked, what the check
+said and how long each step took. It is off until you set the keys.
+
+Run Langfuse on your own machine from a separate folder, with the
+[official Compose file](https://langfuse.com/self-hosting/deployment/docker-compose).
+The Python package here needs Langfuse 4. Create a project in its web interface, then:
+
+```sh
+export LANGFUSE_BASE_URL=http://127.0.0.1:3000
+export LANGFUSE_PUBLIC_KEY=pk-lf-...
+export LANGFUSE_SECRET_KEY=sk-lf-...
+python -m evaluation.answers --output report.json
+```
+
+An evaluation run becomes one session. Each answerable question gets the score
+`complete answer` and each unanswerable one `correct refusal`, counted as in the
+quality gate. Compare the averages of two sessions to compare two models.
+
+The API and the command line send traces with the same variables. For the Compose API
+on a Mac or Windows, use `http://host.docker.internal:3000` as the address.
+
+Traces hold the question, passage IDs (which include file names), sentence numbers,
+the outcome, token counts and error types. They leave out document text, prompts and
+error messages. A question that the [personal data check](#personal-data-in-questions)
+recognizes is withheld, but the check misses some, so keep Langfuse inside your
+network. The address is required, because the Langfuse package would otherwise
+send traces to its cloud. When Langfuse is down, answers still work and the traces are lost.
+
 ## Run without Docker
 
-Use Python 3.11 on Linux. Inference runs on CPU.
+Start an answer model server as described above. Use Python 3.11 on Linux.
+Inference runs on CPU.
 
 ```sh
 python3.11 -m venv .venv
