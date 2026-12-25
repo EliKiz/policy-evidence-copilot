@@ -142,6 +142,19 @@ def answer_from_evidence(question, hits, model, *, diagnose_rejections=False, de
     return {"status": "answered", "answer": "\n".join(rendered), "citations": list(sources.values())}
 
 
+class ServerModel:
+    """Experiment only: the same prompts through a llama.cpp server."""
+    def complete(self, instruction, data, limit):
+        from urllib.request import Request, urlopen
+        payload = json.dumps(data, ensure_ascii=True).replace("<", "\\u003c").replace(">", "\\u003e")
+        body = {"messages": [{"role": "system", "content": instruction}, {"role": "user", "content": payload}],
+                "temperature": 0, "max_tokens": limit, "chat_template_kwargs": {"enable_thinking": False}}
+        request = Request(os.environ["LLAMA_URL"] + "/v1/chat/completions", json.dumps(body).encode(),
+                          {"Content-Type": "application/json"})
+        with urlopen(request, timeout=600) as response:
+            return json.load(response)["choices"][0]["message"]["content"].strip()
+
+
 class PolicyQA:
     def __init__(self, passages, *, cache_path=Path(".rag-cache/riverglass-dense.json")):
         self.search = DenseRetriever(passages, MiniLMEncoder(), cache_path)
@@ -150,7 +163,7 @@ class PolicyQA:
 
             self.search.index = QdrantIndex(self.search)
         self.reranker = MiniLMReranker()
-        self.model = LocalModel()
+        self.model = ServerModel() if os.environ.get("LLAMA_URL") else LocalModel()
 
     def with_passages(self, passages):
         """Build an independent in-memory index while sharing the loaded model weights."""
