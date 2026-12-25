@@ -19,18 +19,31 @@ LIST_MARKER = re.compile(
     r"\s*(?:[-*+>]\s+)*(?:(?:section|article|clause|rule)\s+)?(?:\d+(?:\.\d+)*|[a-z]|[ivxlc]+)\.", re.I)
 
 
+def sentence_ends(text, start, limit):
+    """Yield boundaries after closing punctuation, excluding line-leading markers."""
+    for match in SENTENCE_END.finditer(text, start, limit + 1):
+        line_start = max(start, text.rfind("\n", start, match.end()) + 1)
+        if match.end() <= limit and not LIST_MARKER.fullmatch(text, line_start, match.end()):
+            yield match.end()
+
+
+def evidence_sentences(text):
+    """Keep clause labels and internal whitespace in verbatim excerpts."""
+    start = 0
+    for end in sentence_ends(text, 0, len(text)):
+        yield text[start:end].strip()
+        start = end
+    tail = text[start:].strip()
+    if tail:
+        yield tail
+
+
 def split_point(text, start, limit):
     """Find the last natural boundary in text[start:limit], or limit if there is none."""
     paragraph = text.rfind("\n\n", start + 1, limit + 2)
     if paragraph != -1:
         return paragraph
-    sentence = None
-    for match in SENTENCE_END.finditer(text, start, limit + 1):
-        # A chunk never starts inside a line marker, so searching back to its start is enough.
-        line_start = max(start, text.rfind("\n", start, match.end()) + 1)
-        # The period in a marker such as "2." does not end a sentence.
-        if match.end() <= limit and not LIST_MARKER.fullmatch(text, line_start, match.end()):
-            sentence = match.end()
+    sentence = max(sentence_ends(text, start, limit), default=None)
     if sentence is not None:
         return sentence
     line = text.rfind("\n", start + 1, limit + 1)
