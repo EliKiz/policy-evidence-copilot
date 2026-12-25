@@ -25,7 +25,7 @@ class MiniLMReranker:
         )
 
     def score(self, pairs):
-        return self.model.predict(pairs, show_progress_bar=False, convert_to_numpy=True).tolist()
+        return (-self.model.predict(pairs, show_progress_bar=False, convert_to_numpy=True)).tolist()
 
 
 def rerank_hits(question, candidates, scorer):
