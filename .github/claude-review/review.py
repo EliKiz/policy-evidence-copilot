@@ -12,11 +12,14 @@ Subcommands:
   prepare  Build the model input, record the attempt and set a pending status.
   publish  Apply the model's review to the review threads, update the summary
            comment and set the final commit status.
+  publish-second
+           Post the second model's findings as one advisory comment.
 
 Environment: GH_TOKEN, GITHUB_REPOSITORY, GITHUB_REPOSITORY_OWNER,
 GITHUB_EVENT_NAME, PR_NUMBER, and for prepare EVENT_HEAD_SHA,
-TRIGGERING_ACTOR, CLAUDE_CONFIGURED, REVIEW_MODEL, OUTSIDER_DAILY_LIMIT; for
-publish HEAD_SHA.
+TRIGGERING_ACTOR, CLAUDE_CONFIGURED, OPENAI_CONFIGURED, REVIEW_MODEL,
+OUTSIDER_DAILY_LIMIT; for publish HEAD_SHA; for publish-second HEAD_SHA and
+SECOND_MODEL.
 """
 from __future__ import annotations
 
@@ -42,6 +45,7 @@ STATUS_CONTEXT = "Claude review"
 APPROVAL_CONTEXT = "Claude approval"
 APPROVAL_MARKER = "<!-- claude-code-verdict -->"
 SUMMARY_MARKER = "<!-- claude-diff-review -->"
+SECOND_MARKER = "<!-- second-opinion-review -->"
 INLINE_REVIEW_MARKER = "<!-- claude-inline-review -->"
 # Reviews posted by earlier versions of this workflow, before findings carried a severity.
 LEGACY_REVIEW_MARKERS = (INLINE_REVIEW_MARKER, APPROVAL_MARKER)
@@ -734,10 +738,10 @@ class Context:
             cursor = connection["pageInfo"]["endCursor"]
         return parse_threads(nodes)
 
-    def find_summary(self) -> dict | None:
+    def find_summary(self, marker: str = SUMMARY_MARKER) -> dict | None:
         for comment in self.gh.paginate(f"repos/{self.repo}/issues/{self.number}/comments"):
             if ((comment.get("user") or {}).get("login") == SUMMARY_AUTHOR
-                    and (comment.get("body") or "").startswith(SUMMARY_MARKER + "\n")):
+                    and (comment.get("body") or "").startswith(marker + "\n")):
                 return comment
         return None
 
@@ -1001,11 +1005,13 @@ def prepare(ctx: Context, out_dir: Path, now: dt.datetime) -> str:
     threads = ctx.fetch_threads()
     priors = select_priors(threads, ctx.is_maintainer)
     context, skipped, excerpted = fetch_context(ctx, head, files, diff)
-    prompt = build_prompt(repo=ctx.repo, pr=pr, diff=diff, context=context, skipped_context=skipped,
-                          priors=priors, rules=(HERE / "rules.md").read_text(encoding="utf-8"),
-                          boundary=secrets.token_hex(8), excerpted=excerpted)
     out_dir.mkdir(parents=True, exist_ok=True)
-    (out_dir / "prompt.txt").write_text(prompt, encoding="utf-8")
+    # The second model does not see Claude's findings, so its opinion stays independent.
+    for name, shown_priors in (("prompt.txt", priors), ("second-prompt.txt", [])):
+        prompt = build_prompt(repo=ctx.repo, pr=pr, diff=diff, context=context, skipped_context=skipped,
+                              priors=shown_priors, rules=(HERE / "rules.md").read_text(encoding="utf-8"),
+                              boundary=secrets.token_hex(8), excerpted=excerpted)
+        (out_dir / name).write_text(prompt, encoding="utf-8")
     (out_dir / "instructions.md").write_text((HERE / "instructions.md").read_text(encoding="utf-8"),
                                              encoding="utf-8")
     (out_dir / "schema.json").write_text((HERE / "schema.json").read_text(encoding="utf-8"), encoding="utf-8")
@@ -1027,6 +1033,9 @@ def prepare(ctx: Context, out_dir: Path, now: dt.datetime) -> str:
         report=None, open_threads=[], state=state)
     url = ctx.write_summary(summary, body)
     ctx.set_status(head, "pending", "Claude is reviewing this commit", url)
+    # OpenAI bills per call, so only a maintainer's push or run starts the second review.
+    second = os.environ.get("OPENAI_CONFIGURED") == "true" and ctx.is_maintainer(actor)
+    set_outputs(second_opinion=str(second).lower())
     log(f"Prepared a review of {plural(len(diff.paths), 'file')} with {plural(len(priors), 'prior finding')}.")
     return "review"
 
@@ -1202,6 +1211,30 @@ def publish(ctx: Context, *, mode: str, head: str, plan: dict | None, raw, revie
     return verdict
 
 
+def publish_second(ctx: Context, *, head: str, plan: dict, raw, model: str) -> str:
+    """Post the second model's findings as one comment. It sets no status and opens no threads."""
+    pr = ctx.gh.get(ctx.pr_path)
+    if pr["head"]["sha"] != head or pr.get("state") != "open":
+        log("The pull request changed during the second review. The newer run reports.")
+        return "stale"
+    try:
+        summary, _, findings = parse_review(
+            raw, open_ids=set(), diff_paths=set(plan["paths"]),
+            anchors={path: set(lines) for path, lines in plan["anchors"].items()})
+    except ValueError:
+        result, title = "error", "not completed"
+        parts = [f"The model returned no valid review of commit `{head}`. See the [workflow run]({ctx.run_url})."]
+    else:
+        result, title = "posted", plural(len(findings), "finding")
+        parts = [f"Commit `{head}`, model `{model}`.", plain(summary)]
+        parts += [f"- **{f.severity.capitalize()}** · {plain(f.path or 'general')}{f':{f.line}' if f.line else ''}"
+                  f" · {plain(f.body)}" for f in findings]
+    parts.append("<sub>Advisory: this comment does not block the merge. The required review is Claude's.</sub>")
+    ctx.write_summary(ctx.find_summary(SECOND_MARKER),
+                      f"{SECOND_MARKER}\n### Second opinion: {title}\n\n" + "\n\n".join(parts))
+    return result
+
+
 # --------------------------------------------------------------------------
 # Entry point
 
@@ -1225,6 +1258,9 @@ def main(argv: list[str] | None = None) -> int:
     publish_parser.add_argument("--input", type=Path)
     publish_parser.add_argument("--review", type=Path)
     publish_parser.add_argument("--review-result", default="")
+    second_parser = commands.add_parser("publish-second")
+    second_parser.add_argument("--input", type=Path, required=True)
+    second_parser.add_argument("--review", type=Path, required=True)
     args = parser.parse_args(argv)
 
     ctx = context_from_env()
@@ -1235,6 +1271,13 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         plan = json.loads((args.input / "plan.json").read_text(encoding="utf-8")) if args.input else None
         raw = None
+        if args.command == "publish-second":
+            try:
+                raw = json.loads(args.review.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                pass  # the review job failed: the comment says so
+            publish_second(ctx, head=head, plan=plan, raw=raw, model=os.environ["SECOND_MODEL"])
+            return 0
         review_ok = args.review_result == "success" and args.review is not None and args.review.is_file()
         if review_ok:
             try:
@@ -1247,7 +1290,7 @@ def main(argv: list[str] | None = None) -> int:
     except Exception as error:  # noqa: BLE001 - any failure must end in a visible status
         # Never leave the gate pending or green after an unexpected failure.
         print(f"::error::Claude review {args.command} failed: {error_detail(error)}", flush=True)
-        if head:
+        if head and args.command != "publish-second":  # the second opinion never touches the gate
             try:
                 ctx.set_status(head, "error", f"Claude review {args.command} failed", ctx.run_url)
             except GitHubError:
