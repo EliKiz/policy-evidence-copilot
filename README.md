@@ -54,12 +54,12 @@ the bundled library, and a Redis worker indexes uploads in the background.
 
 | Questions | Complete answers with the right sources | Unanswerable, correctly refused |
 |---|---:|---:|
-| Development | 53 of 73 | 10 of 20 |
-| Held-out | 11 of 16 | 3 of 4 |
+| Development | 55 of 73 | 19 of 20 |
+| Held-out | 15 of 16 | 4 of 4 |
 
 Measured on 299 synthetic passages with copies, outdated rules and similar
-products. The main weakness is visible: half of the unanswerable development
-questions still get a related quote instead of a refusal. CI blocks changes that
+products. The main weakness is visible: some answers still add an outdated rule or
+a rule for another product next to the right one. CI blocks changes that
 make these development results worse. The held-out questions were seen during
 development and while the documents were written, so this is a regression check,
 not an unbiased benchmark or a quality guarantee. [Evaluation](docs/evaluation.md) covers the

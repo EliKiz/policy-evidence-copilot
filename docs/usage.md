@@ -120,18 +120,32 @@ by default.
 docker compose up --detach --wait --wait-timeout 900 llm
 ```
 
-Docker on a Mac cannot use the GPU. LM Studio can: load Qwen3.5-4B there, start its
-local server and point the application to it instead of running the command above.
+Docker on a Mac cannot use the GPU, but [Ollama](https://ollama.com/download) can.
+Install it as a normal Mac application, then use it instead of the command above.
+It runs the same model file.
 
 ```sh
-export POLICY_LLM_URL=http://127.0.0.1:1234
-export POLICY_LLM_MODEL=<the model identifier shown in LM Studio>
+ollama pull hf.co/unsloth/Qwen3.5-4B-GGUF:Q4_K_M
+export POLICY_LLM_URL=http://127.0.0.1:11434
+export POLICY_LLM_MODEL=hf.co/unsloth/Qwen3.5-4B-GGUF:Q4_K_M
 ```
 
-Any server with an OpenAI-compatible API works the same way, including vLLM on a
-GPU machine. Questions and document passages are sent to that server, so keep it
-inside your own network. Requests carry no API key. Another model or build can give
-different answers: the published results apply only to the pinned one.
+Then install the Python packages as described in the next two sections and start the
+API, or measure the answers with your local model:
+
+```sh
+python -m evaluation.answers --output report.json
+python -m evaluation.coverage report.json
+```
+
+On the held-out questions, Ollama and the pinned llama.cpp server gave the same
+scores. Another model, build or machine can still change single answers, so compare
+releases on one setup.
+
+To move to a server, set the same two variables to any OpenAI-compatible endpoint in
+your network, such as vLLM on a GPU machine. Questions and document passages are sent
+there. Requests carry no API key, so do not expose the endpoint. For the Compose API,
+use an address that works from inside the container, not `127.0.0.1`.
 
 ## Run without Docker
 

@@ -51,7 +51,7 @@ class ContextLimitError(ValueError):
 
 
 class ServerModel:
-    """Qwen behind an OpenAI-compatible server, such as llama.cpp, LM Studio or vLLM."""
+    """Qwen behind an OpenAI-compatible server, such as llama.cpp, Ollama or vLLM."""
 
     def __init__(self):
         self.url = os.environ.get("POLICY_LLM_URL", "http://127.0.0.1:8081").rstrip("/")
@@ -68,7 +68,8 @@ class ServerModel:
         body = {
             "model": self.name, "temperature": 0, "max_tokens": limit,
             "messages": [{"role": "system", "content": instruction}, {"role": "user", "content": payload}],
-            "chat_template_kwargs": {"enable_thinking": False},
+            # Turn off thinking: the first field works in llama.cpp and vLLM, the second in Ollama.
+            "chat_template_kwargs": {"enable_thinking": False}, "reasoning_effort": "none",
         }
         request = Request(self.url + "/v1/chat/completions", data=json.dumps(body).encode(),
                           headers={"Content-Type": "application/json"})

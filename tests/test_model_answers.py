@@ -51,6 +51,7 @@ class ServerModelTests(unittest.TestCase):
         self.assertEqual(path, "/v1/chat/completions")
         self.assertEqual((body["temperature"], body["max_tokens"], body["model"]), (0, 6, MODEL_FILE))
         self.assertFalse(body["chat_template_kwargs"]["enable_thinking"])
+        self.assertEqual(body["reasoning_effort"], "none")
         self.assertEqual(body["messages"][0], {"role": "system", "content": "Rule"})
         user = body["messages"][1]["content"]
         self.assertNotIn("<", user)
