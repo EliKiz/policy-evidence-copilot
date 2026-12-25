@@ -15,8 +15,37 @@ services:
       QDRANT__TELEMETRY_DISABLED: "true"
     tmpfs:
       - /qdrant/storage
+  llm:
+    image: ghcr.io/ggml-org/llama.cpp:server@sha256:0bdbfe8a95b3dfb83830697b688eaf14dbd2ca890eab3eb88626d7d42e28d1e9  # build 13709
+    command:
+      - --model
+      - /models/Qwen3.5-4B-Q4_K_M.gguf
+      - --model-url
+      - https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/e87f176479d0855a907a41277aca2f8ee7a09523/Qwen3.5-4B-Q4_K_M.gguf
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8080"
+      - --ctx-size
+      - "8192"
+      - --parallel
+      - "1"
+      - --threads
+      - "${POLICY_LLM_THREADS:-4}"
+    ports:
+      - "127.0.0.1:8081:8080"
+    volumes:
+      - llm:/models
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 3
+      start_period: 15m
   api:
     depends_on:
+      llm:
+        condition: service_healthy
       qdrant:
         condition: service_started
       redis:
@@ -29,6 +58,8 @@ services:
       - corpus:/app/.rag-cache
     environment:
       POLICY_SEARCH: qdrant
+      POLICY_LLM_URL: ${POLICY_LLM_URL:-http://llm:8080}
+      POLICY_LLM_MODEL: ${POLICY_LLM_MODEL:-Qwen3.5-4B-Q4_K_M.gguf}
       POLICY_REDIS_URL: redis://redis:6379/0
       POLICY_SAVE_LIBRARY: "${POLICY_SAVE_LIBRARY:-0}"
       POLICY_CORPUS: ${POLICY_CORPUS:-data/retrieval_v1/corpus.json}
@@ -53,5 +84,6 @@ services:
       HF_HUB_OFFLINE: "1"
 
 volumes:
+  llm:
   models:
   corpus:

@@ -5,6 +5,8 @@ import os
 import json
 from pathlib import Path
 import re
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
 
 from policy_copilot.dense_retrieval import DenseRetriever, MiniLMEncoder
 from policy_copilot.ingest import evidence_sentences
@@ -12,8 +14,9 @@ from policy_copilot.reranking import MiniLMReranker, rerank_hits
 
 
 CORPUS = Path(__file__).resolve().parents[1] / "data" / "retrieval_v1" / "corpus.json"
-MODEL_ID = "Qwen/Qwen2.5-1.5B-Instruct"
-REVISION = "989aa7980e4cf806f80c7fef2b1adb7bc71aa306"
+MODEL_ID = "unsloth/Qwen3.5-4B-GGUF"
+MODEL_FILE = "Qwen3.5-4B-Q4_K_M.gguf"
+REVISION = "e87f176479d0855a907a41277aca2f8ee7a09523"  # compose.yaml downloads this revision
 NO_ANSWER = "The retrieved documents do not contain enough information to answer this question."
 UNVERIFIED = "I could not verify an answer from the retrieved documents."
 
@@ -47,29 +50,36 @@ class ContextLimitError(ValueError):
     """The question and evidence cannot fit in a single model call."""
 
 
-class LocalModel:
-    def __init__(self):
-        import torch
-        from transformers import AutoModelForCausalLM, AutoTokenizer
+class ServerModel:
+    """Qwen behind an OpenAI-compatible server, such as llama.cpp, LM Studio or vLLM."""
 
-        options = dict(revision=REVISION, token=False, trust_remote_code=False)
-        self.tokenizer = AutoTokenizer.from_pretrained(MODEL_ID, **options)
-        self.model = AutoModelForCausalLM.from_pretrained(
-            MODEL_ID, **options, use_safetensors=True, dtype=torch.float32
-        ).eval()
+    def __init__(self):
+        self.url = os.environ.get("POLICY_LLM_URL", "http://127.0.0.1:8081").rstrip("/")
+        if not self.url.startswith(("http://", "https://")):
+            raise ValueError("POLICY_LLM_URL must start with http:// or https://")
+        self.name = os.environ.get("POLICY_LLM_MODEL", MODEL_FILE)
+        # Fail at startup, not on the first question.
+        with urlopen(self.url + "/v1/models", timeout=10):
+            pass
 
     def complete(self, instruction, data, limit):
         # Escape chat-template control tokens in both document and question fields.
         payload = json.dumps(data, ensure_ascii=True).replace("<", "\\u003c").replace(">", "\\u003e")
-        messages = [{"role": "system", "content": instruction}, {"role": "user", "content": payload}]
-        inputs = self.tokenizer.apply_chat_template(
-            messages, tokenize=True, add_generation_prompt=True, return_tensors="pt", return_dict=True
-        )
-        length = inputs["input_ids"].shape[1]
-        if length + limit > self.model.config.max_position_embeddings:
-            raise ContextLimitError("The question and evidence exceed the answer model's context window")
-        output = self.model.generate(**inputs, do_sample=False, max_new_tokens=limit)
-        return self.tokenizer.decode(output[0, length:], skip_special_tokens=True).strip()
+        body = {
+            "model": self.name, "temperature": 0, "max_tokens": limit,
+            "messages": [{"role": "system", "content": instruction}, {"role": "user", "content": payload}],
+            "chat_template_kwargs": {"enable_thinking": False},
+            "reasoning_effort": "none",
+        }
+        request = Request(self.url + "/v1/chat/completions", data=json.dumps(body).encode(),
+                          headers={"Content-Type": "application/json"})
+        try:
+            with urlopen(request, timeout=300) as response:
+                return (json.load(response)["choices"][0]["message"]["content"] or "").strip()
+        except HTTPError as error:
+            if error.code == 400 and b"exceed_context_size" in error.read(2000):
+                raise ContextLimitError("The question and evidence exceed the answer model's context window") from None
+            raise
 
 
 def withheld(reason):
@@ -142,19 +152,6 @@ def answer_from_evidence(question, hits, model, *, diagnose_rejections=False, de
     return {"status": "answered", "answer": "\n".join(rendered), "citations": list(sources.values())}
 
 
-class ServerModel:
-    """Experiment only: the same prompts through a llama.cpp server."""
-    def complete(self, instruction, data, limit):
-        from urllib.request import Request, urlopen
-        payload = json.dumps(data, ensure_ascii=True).replace("<", "\\u003c").replace(">", "\\u003e")
-        body = {"messages": [{"role": "system", "content": instruction}, {"role": "user", "content": payload}],
-                "temperature": 0, "max_tokens": limit, "chat_template_kwargs": {"enable_thinking": False}}
-        request = Request(os.environ["LLAMA_URL"] + "/v1/chat/completions", json.dumps(body).encode(),
-                          {"Content-Type": "application/json"})
-        with urlopen(request, timeout=600) as response:
-            return json.load(response)["choices"][0]["message"]["content"].strip()
-
-
 class PolicyQA:
     def __init__(self, passages, *, cache_path=Path(".rag-cache/riverglass-dense.json")):
         self.search = DenseRetriever(passages, MiniLMEncoder(), cache_path)
@@ -163,7 +160,7 @@ class PolicyQA:
 
             self.search.index = QdrantIndex(self.search)
         self.reranker = MiniLMReranker()
-        self.model = ServerModel() if os.environ.get("LLAMA_URL") else LocalModel()
+        self.model = ServerModel()
 
     def with_passages(self, passages):
         """Build an independent in-memory index while sharing the loaded model weights."""

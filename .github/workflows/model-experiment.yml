@@ -5,12 +5,37 @@ on:
 permissions:
   contents: read
 jobs:
-  pin:
+  ollama:
+    strategy:
+      fail-fast: false
+      matrix:
+        server: [ollama, llama]
     runs-on: ubuntu-24.04
+    timeout-minutes: 40
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.11'
       - run: |
-          curl -sfL 'https://huggingface.co/api/models/unsloth/Qwen3.5-4B-GGUF?blobs=true' > m.json
-          jq -c '{sha, lastModified, license: .cardData.license, file: [.siblings[] | select(.rfilename == "Qwen3.5-4B-Q4_K_M.gguf")]}' m.json
-          docker pull -q ghcr.io/ggml-org/llama.cpp:server
-          docker buildx imagetools inspect ghcr.io/ggml-org/llama.cpp:server | head -40
-          docker run --rm --entrypoint sh ghcr.io/ggml-org/llama.cpp:server -c 'which curl; id -u; /app/llama-server --version; /app/llama-server --help' | grep -E "curl|^[0-9]+$|version|model-url|cache" | head -20
+          python -m pip install -q --index-url https://download.pytorch.org/whl/cpu torch==2.10.0
+          python -m pip install -q -r requirements/embeddings.txt
+      - if: matrix.server == 'ollama'
+        run: |
+          docker run -d --name o -p 127.0.0.1:11434:11434 ollama/ollama
+          sleep 5; docker exec o ollama --version
+          docker exec o ollama pull hf.co/unsloth/Qwen3.5-4B-GGUF:Q4_K_M > /dev/null 2>&1; docker exec o ollama list
+          for extra in '' ',"reasoning_effort":"none"' ',"chat_template_kwargs":{"enable_thinking":false}'; do
+            echo "TRY $extra"; curl -s http://127.0.0.1:11434/v1/chat/completions -d '{"model":"hf.co/unsloth/Qwen3.5-4B-GGUF:Q4_K_M","temperature":0,"max_tokens":6,"messages":[{"role":"user","content":"Is ice cold? Reply YES or NO."}]'"$extra"'}'; echo; done
+          echo POLICY_LLM_URL=http://127.0.0.1:11434 >> "$GITHUB_ENV"
+          echo POLICY_LLM_MODEL=hf.co/unsloth/Qwen3.5-4B-GGUF:Q4_K_M >> "$GITHUB_ENV"
+      - if: matrix.server == 'llama'
+        run: docker compose up --detach --wait --wait-timeout 900 llm
+      - run: |
+          start=$(date +%s)
+          python -m evaluation.answers --split held-out --output report.json > /dev/null
+          python -m evaluation.coverage report.json > coverage.json
+          echo "RESULT ${{ matrix.server }} seconds=$(( $(date +%s) - start ))"
+          python -c 'import json; r, c = json.load(open("report.json")), json.load(open("coverage.json")); print("RESULT", {k: r[k] for k in ("answered", "false_answers", "unverified_outputs")}, c["complete"], c["complete_with_exact_sources"])'
