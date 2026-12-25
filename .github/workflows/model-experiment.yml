@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        server: [ollama, llama]
+        server: [ollama]
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -24,9 +24,9 @@ jobs:
           python -m pip install -q -r requirements/embeddings.txt
       - if: matrix.server == 'ollama'
         run: |
-          docker run -d --name o -p 127.0.0.1:11434:11434 ollama/ollama
-          sleep 5; docker exec o ollama --version
-          docker exec o ollama pull hf.co/unsloth/Qwen3.5-4B-GGUF:Q4_K_M > /dev/null 2>&1; docker exec o ollama list
+          docker run -d --name ollama -p 127.0.0.1:11434:11434 ollama/ollama
+          sleep 5; docker exec ollama ollama --version
+          docker exec ollama ollama pull hf.co/unsloth/Qwen3.5-4B-GGUF:Q4_K_M > /dev/null 2>&1; docker exec ollama ollama list
           for extra in '' ',"reasoning_effort":"none"' ',"chat_template_kwargs":{"enable_thinking":false}'; do
             echo "TRY $extra"; curl -s http://127.0.0.1:11434/v1/chat/completions -d '{"model":"hf.co/unsloth/Qwen3.5-4B-GGUF:Q4_K_M","temperature":0,"max_tokens":6,"messages":[{"role":"user","content":"Is ice cold? Reply YES or NO."}]'"$extra"'}'; echo; done
           echo POLICY_LLM_URL=http://127.0.0.1:11434 >> "$GITHUB_ENV"
