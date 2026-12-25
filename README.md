@@ -52,15 +52,18 @@ the bundled library, and a Redis worker indexes uploads in the background.
 
 ## Results
 
-| Questions | Answered with the right sources | Unanswerable, correctly refused |
+| Questions | Complete answers with the right sources | Unanswerable, correctly refused |
 |---|---:|---:|
-| Development | 13 of 16 | 5 of 5 |
-| Held-out | 12 of 16 | 4 of 4 |
+| Development | 53 of 73 | 10 of 20 |
+| Held-out | 11 of 16 | 3 of 4 |
 
-The set is small and synthetic, and the held-out questions have been inspected
-during development, so read this as a regression check rather than a
-quality guarantee. [Evaluation](docs/evaluation.md) covers the method, retrieval
-scores and limits.
+Measured on 299 synthetic passages with copies, outdated rules and similar
+products. The main weakness is visible: half of the unanswerable development
+questions still get a related quote instead of a refusal. CI blocks changes that
+make these development results worse. The held-out questions were seen during
+development and while the documents were written, so this is a regression check,
+not an unbiased benchmark or a quality guarantee. [Evaluation](docs/evaluation.md) covers the
+method, retrieval scores and limits.
 
 ## More
 

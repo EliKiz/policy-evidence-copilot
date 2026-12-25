@@ -1,7 +1,7 @@
 import unittest
 
 from evaluation.retrieval import load_dataset
-from evaluation.coverage import audit, check_development
+from evaluation.coverage import MAX_FALSE_ANSWERS, MAX_INCOMPLETE, MIN_COMPLETE, audit, check_development
 
 
 def fixture(split="development"):
@@ -18,12 +18,22 @@ def fixture(split="development"):
 
 class SentenceCoverageTests(unittest.TestCase):
     def test_all_answerable_cases_are_labeled_and_full_passages_count(self):
-        for split, count in [("development", 23), ("held-out", 21)]:
+        for split, answerable, count in [("development", 73, 93), ("held-out", 16, 21)]:
             result = audit(fixture(split))
-            self.assertEqual(result["answerable"], 16)
-            self.assertEqual(result["complete"], 16)
+            self.assertEqual(result["answerable"], answerable)
+            self.assertEqual(result["complete"], answerable)
             self.assertEqual(result["covered_sentences"], count)
             self.assertEqual(result["required_sentences"], count)
+
+    def test_a_verbatim_copy_counts_as_its_original(self):
+        report = fixture()
+        row = next(q for q in report["queries"] if q["id"] == "q04")
+        copy, original = "riverglass/call-center-faq/v1#5", row["relevant_ids"][0]
+        row["answer"] = row["answer"].replace(original, copy)
+        row["citations"][0]["source"] = copy
+        self.assertEqual(audit(report)["complete_with_exact_sources"], 73)
+        row.update(status="abstained", reason="model_reported_unknown", citations=[], reranked_top_five=[copy])
+        self.assertEqual(audit(report)["withheld"][0]["stage"], "empty_selection")
 
     def test_citation_metadata_does_not_supply_a_missing_sentence(self):
         report = fixture()
@@ -34,15 +44,15 @@ class SentenceCoverageTests(unittest.TestCase):
         row["answer"] = line + "\n" + line
         result = audit(report)
         self.assertEqual(result["incomplete_answers"], ["q04"])
-        self.assertEqual(result["covered_sentences"], 22)
+        self.assertEqual(result["covered_sentences"], 92)
         row["answer"] += f"\n{second} [{citation['source']}]"
-        self.assertEqual(audit(report)["complete"], 16)
+        self.assertEqual(audit(report)["complete"], 73)
 
     def test_non_answers_count_as_missing(self):
         report = fixture()
         report["queries"][0].update(status="rejected", answer="No answer", citations=[])
         result = audit(report)
-        self.assertEqual(result["complete"], 15)
+        self.assertEqual(result["complete"], 72)
         self.assertEqual(result["incomplete_answers"], [])
 
     def test_invalid_input_cannot_inflate_coverage(self):
@@ -73,7 +83,7 @@ class SentenceCoverageTests(unittest.TestCase):
         row.update(status="rejected", answer="No answer", citations=[], reranked_top_five=[source],
                    rejection={"selected": selected, "full_passages_rechecked": False})
         result = audit(report)
-        self.assertEqual(result["covered_sentences"], 21)
+        self.assertEqual(result["covered_sentences"], 91)
         self.assertEqual(result["withheld"][0]["stage"], "incomplete_evidence_rejected")
         row["rejection"]["full_passages_rechecked"] = True
         trace, = audit(report)["withheld"]
@@ -99,28 +109,26 @@ class SentenceCoverageTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             audit(report)
 
-    def test_development_gate_rejects_partial_answers_even_above_the_floor(self):
-        report = fixture()
-        row = report["queries"][3]
-        source = row["citations"][0]
-        row["answer"] = source["quote"].split(". ")[0] + ". [" + source["source"] + "]"
-        with self.assertRaisesRegex(ValueError, "q04"):
-            check_development(audit(report))
+    def test_development_gate_fails_just_past_each_recorded_result(self):
+        def check(false_answers=0, unverified=0, incomplete=0, complete=MIN_COMPLETE, split="development"):
+            check_development(
+                {"split": "development", "false_answers": false_answers, "unverified_outputs": unverified},
+                {"split": split, "incomplete_answers": ["q"] * incomplete, "complete_with_exact_sources": complete})
 
-    def test_development_gate_counts_only_complete_answers_with_exact_sources(self):
+        check(false_answers=MAX_FALSE_ANSWERS, incomplete=MAX_INCOMPLETE)
+        for change in ({"false_answers": MAX_FALSE_ANSWERS + 1}, {"incomplete": MAX_INCOMPLETE + 1},
+                       {"complete": MIN_COMPLETE - 1}, {"unverified": 1}, {"split": "held-out"}):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                check(**change)
+
+    def test_partial_and_overcited_answers_are_not_complete_with_exact_sources(self):
         report = fixture()
-        for row in report["queries"][:3]:
-            row.update(status="abstained", answer="Unknown", citations=[])
-        check_development(audit(report))
-        target, other = report["queries"][3:5]
+        partial, target, other = report["queries"][3:6]
+        source = partial["citations"][0]
+        partial["answer"] = source["quote"].split(". ")[0] + ". [" + source["source"] + "]"
         target["answer"] += "\n" + other["answer"]
         target["citations"].extend(other["citations"])
         coverage = audit(report)
-        self.assertEqual(coverage["complete"], 13)
-        self.assertEqual(coverage["complete_with_exact_sources"], 12)
-        with self.assertRaisesRegex(ValueError, "at least 13"):
-            check_development(coverage)
-
-    def test_development_gate_rejects_a_held_out_report(self):
-        with self.assertRaisesRegex(ValueError, "Expected development"):
-            check_development(audit(fixture("held-out")))
+        self.assertEqual(coverage["incomplete_answers"], ["q04"])
+        self.assertEqual(coverage["complete"], 72)
+        self.assertEqual(coverage["complete_with_exact_sources"], 71)

@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from evaluation.retrieval import build_report, check_development, evaluate, load_dataset, main
+from evaluation.retrieval import MAX_MISSED, build_report, check_development, evaluate, load_dataset, main
 
 
 class StubEncoder:
@@ -18,8 +18,9 @@ class StubEncoder:
 
 
 class RetrievalBenchmarkTests(unittest.TestCase):
-    def test_development_gate_needs_every_relevant_passage_in_the_top_five(self):
-        corpus = {"version": "v1", "passages": [{}] * 7}
+    def test_development_gate_limits_questions_that_miss_relevant_passages(self):
+        corpus = {"version": "v1", "passages": [{"id": key} for key in "abcdef"]
+                  + [{"id": "copy of b", "duplicate_of": "b"}]}
         labels = {"split": "development", "queries": [
             {"id": "both", "question": "q", "relevant_ids": ["a", "b"]},
             {"id": "unanswerable", "question": "q", "relevant_ids": []},
@@ -29,8 +30,13 @@ class RetrievalBenchmarkTests(unittest.TestCase):
             return build_report(corpus, labels, "dense_reranked", [ranked] * 2, [ranked] * 2)
 
         check_development(report(["a", "c", "d", "e", "b"]))
-        with self.assertRaisesRegex(ValueError, "for both$"):
-            check_development(report(["a", "c", "d", "e", "f", "b"]))
+        check_development(report(["a", "c", "d", "e", "copy of b", "b"]))
+        missed = report(["a", "c", "d", "e", "f", "b"])
+        missed["queries"] = missed["queries"][:1] * MAX_MISSED
+        check_development(missed)
+        missed["queries"] += missed["queries"][:1]
+        with self.assertRaisesRegex(ValueError, "both"):
+            check_development(missed)
         labels["split"] = "held-out"
         with self.assertRaises(ValueError):
             check_development(report(["a", "b"]))
@@ -152,12 +158,12 @@ class RetrievalBenchmarkTests(unittest.TestCase):
             sum(query["has_candidates"] for query in unanswerable),
         )
 
-    def test_documented_lexical_snapshot_for_v1(self):
+    def test_documented_lexical_snapshot(self):
         result = evaluate()
-        self.assertEqual(result["dataset_version"], "riverglass-retrieval-v1")
-        self.assertAlmostEqual(result["ranking"]["hit_at_5"], 0.9375)
-        self.assertAlmostEqual(result["ranking"]["recall_at_5"], 0.90625)
-        self.assertAlmostEqual(result["ranking"]["candidate_recall_at_20"], 1.0)
+        self.assertEqual(result["dataset_version"], "riverglass-retrieval-v2")
+        self.assertAlmostEqual(result["ranking"]["hit_at_5"], 60 / 73)
+        self.assertAlmostEqual(result["ranking"]["recall_at_5"], 58.5 / 73)
+        self.assertAlmostEqual(result["ranking"]["candidate_recall_at_20"], 70 / 73)
         closed_account = next(query for query in result["queries"] if query["id"] == "q12")
         self.assertEqual(closed_account["hit_at_5"], 0.0)
 
@@ -193,6 +199,8 @@ class RetrievalBenchmarkTests(unittest.TestCase):
             ({**corpus, "passages": [*passages, passages[0]]}, labels, "Duplicate passage ID"),
             ({**corpus, "passages": passages[:5]}, labels, "more than five passages"),
             ({**corpus, "passages": [{"id": "broken"}]}, labels, "non-empty ID and text"),
+            ({**corpus, "passages": [*passages, {"id": "copy", "text": "Changed.", "duplicate_of": passages[0]["id"]}]},
+             labels, "must repeat the text"),
             (corpus, {**labels, "queries": [*queries, queries[0]]}, "Duplicate query ID"),
             (corpus, {**labels, "queries": [{"id": "broken", "question": ""}]},
              "non-empty ID and question"),

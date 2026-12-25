@@ -5,10 +5,10 @@ import json
 from pathlib import Path
 import re
 
-from evaluation.retrieval import load_dataset
+from evaluation.retrieval import load_dataset, original_ids
 
 
-LABELS = Path(__file__).resolve().parents[1] / "data/required_sentences_v1.json"
+LABELS = Path(__file__).resolve().parents[1] / "data/retrieval_v2/required_sentences.json"
 
 
 def sentences(text):
@@ -36,7 +36,7 @@ def rendered(row, docs):
     return found
 
 
-def inspect_withheld(row, docs, expected):
+def inspect_withheld(row, docs, expected, originals):
     """Describe the evidence available at each observed step, without assigning blame."""
     result = {"id": row["id"], "reason": row.get("reason"), "stage": "unknown"}
     ranked = row.get("reranked_top_five")
@@ -47,7 +47,7 @@ def inspect_withheld(row, docs, expected):
             or len(set(ranked)) != len(ranked)):
         raise ValueError(f"Invalid ranking for {row['id']}")
     sources = {source for source, _ in expected}
-    result["missing_sources"] = sorted(sources.difference(ranked))
+    result["missing_sources"] = sorted(sources.difference(originals[k] for k in ranked))
     if result["missing_sources"]:
         result["stage"] = "retrieval_miss"
     elif row["status"] == "abstained" and row.get("reason") == "model_reported_unknown":
@@ -67,7 +67,7 @@ def inspect_withheld(row, docs, expected):
             source, text = item.get("source"), item.get("sentence")
             if source not in ranked or text not in sentences(docs[source]):
                 raise ValueError(f"Invalid selected evidence for {row['id']}")
-            selected.add((source, text))
+            selected.add((originals[source], text))
         used = {source for source, _ in selected}
         final = ({(k, sentence) for k in used for sentence in sentences(docs[k])}
                  if retry else selected)
@@ -90,6 +90,7 @@ def audit(report):
         raise ValueError("Expected one FP32 answer evaluation split")
     corpus, questions = load_dataset(split=split)
     docs = {p["id"]: p["text"] for p in corpus["passages"]}
+    originals = original_ids(corpus)
     rows = {row["id"]: row for row in report["queries"]}
     if (report["dataset"] != questions["version"] or len(rows) != len(report["queries"])
             or set(rows) != {q["id"] for q in questions["queries"]}):
@@ -110,9 +111,9 @@ def audit(report):
         ):
             raise ValueError(f"Invalid sentence labels for {key}")
         expected = {(source, sentence) for source, items in required.items() for sentence in items}
-        actual = rendered(row, docs)
+        actual = {(originals[source], sentence) for source, sentence in rendered(row, docs)}
         if row["status"] != "answered":
-            withheld.append(inspect_withheld(row, docs, expected))
+            withheld.append(inspect_withheld(row, docs, expected, originals))
         results.append({"id": key, "status": row["status"], "required": len(expected),
                         "exact_sources": {source for source, _ in actual} == set(required),
                         "covered": len(expected & actual), "missing": sorted(expected - actual),
@@ -129,14 +130,25 @@ def audit(report):
     }
 
 
-def check_development(coverage):
-    """Check rendered answers against the development baseline from run 50725770604."""
-    if coverage["split"] != "development":
-        raise ValueError("Expected development coverage")
-    if coverage["incomplete_answers"]:
-        raise ValueError("Missing required sentences in " + ", ".join(coverage["incomplete_answers"]))
-    if coverage["complete_with_exact_sources"] < 13:
-        raise ValueError("Expected at least 13 complete answers with exactly the labeled sources")
+# Current results on the development questions, not targets. Tighten them when answers improve.
+MIN_COMPLETE = 53
+MAX_INCOMPLETE = 6
+MAX_FALSE_ANSWERS = 10
+
+
+def check_development(report, coverage):
+    """Fail when answers get worse than the recorded development results."""
+    if coverage["split"] != "development" or report["split"] != "development":
+        raise ValueError("Expected development reports")
+    if len(coverage["incomplete_answers"]) > MAX_INCOMPLETE:
+        raise ValueError(f"More than {MAX_INCOMPLETE} answers omit required sentences: "
+                         + ", ".join(coverage["incomplete_answers"]))
+    if coverage["complete_with_exact_sources"] < MIN_COMPLETE:
+        raise ValueError(f"Expected at least {MIN_COMPLETE} complete answers with exactly the labeled sources")
+    if report["false_answers"] > MAX_FALSE_ANSWERS:
+        raise ValueError(f"More than {MAX_FALSE_ANSWERS} unanswerable questions got an answer")
+    if report["unverified_outputs"]:
+        raise ValueError("The model returned malformed output")
 
 
 if __name__ == "__main__":

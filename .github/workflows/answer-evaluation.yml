@@ -97,13 +97,7 @@ jobs:
           from evaluation.coverage import check_development
 
           path = Path(sys.argv[1])
-          report = json.loads(path.read_text())
-          check_development(json.loads(path.with_name("coverage.json").read_text()))
-          withheld = report["correct_abstentions"] + report["support_check_rejected_unanswerable"]
-          if report["false_answers"] or withheld != report["unanswerable"]:
-              sys.exit("Expected an explicit abstention on every unanswerable development query")
-          if report["answered_with_relevant_citations"] < 11 or report["unverified_outputs"] > 0:
-              sys.exit("Expected at least eleven answers with relevant citations and no malformed output")
+          check_development(json.loads(path.read_text()), json.loads(path.with_name("coverage.json").read_text()))
           PYTHON
 
   gate:

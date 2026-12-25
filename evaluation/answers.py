@@ -4,20 +4,20 @@ import argparse
 import json
 from pathlib import Path
 
-from evaluation.retrieval import load_dataset
+from evaluation.retrieval import load_dataset, original_ids
 from policy_copilot.model_answers import MODEL_ID, REVISION, PolicyQA
 
 
-def evaluate_answers(labels, qa):
+def evaluate_answers(labels, qa, originals):
     rows = []
     for case in labels["queries"]:
         result = qa.answer(case["question"], include_rankings=True, diagnose_rejections=True)
-        cited = {item["source"] for item in result["citations"]}
+        cited = {originals[item["source"]] for item in result["citations"]}
         relevant = set(case["relevant_ids"])
         if "rejection" in result:
             trace = result["rejection"]
-            selected = {item["source"] for item in trace["selected"]}
-            trace["missing_from_top_five"] = sorted(relevant.difference(result["reranked_top_five"]))
+            selected = {originals[item["source"]] for item in trace["selected"]}
+            trace["missing_from_top_five"] = sorted(relevant.difference(originals[source] for source in result["reranked_top_five"]))
             trace["missing_from_selection"] = sorted(relevant - selected)
             trace["extra_in_selection"] = sorted(selected - relevant)
         rows.append({
@@ -49,7 +49,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     corpus, labels = load_dataset(split=args.split)
     qa = PolicyQA(corpus["passages"])
-    report = evaluate_answers(labels, qa)
+    report = evaluate_answers(labels, qa, original_ids(corpus))
     output = json.dumps(report, indent=2)
     if args.output:
         args.output.write_text(output + "\n", encoding="utf-8")
