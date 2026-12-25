@@ -20,6 +20,7 @@ from starlette.datastructures import Headers, UploadFile
 
 from policy_copilot.model_answers import CORPUS, ContextLimitError, PolicyQA
 from policy_copilot.indexing import IndexJobs, redis_client
+from policy_copilot.personal_data import find_personal_data
 from policy_copilot.web_library import (
     MAX_BODY_BYTES, MAX_FILE_BYTES, MAX_FILES, build_library, initial_library, log_failure,
     validate_names,
@@ -180,6 +181,13 @@ def acquire_slot(request):
         raise HTTPException(503, "Inference is busy", headers={"Retry-After": "5"})
 
 
+def refuse_personal_data(question):
+    found = find_personal_data(question)
+    if found:
+        raise HTTPException(422, f"Your question seems to contain {' and '.join(found)}. "
+                                 "Remove personal data and ask about the rule in general.")
+
+
 @app.get("/health")
 async def health(request: Request):
     if not hasattr(request.state, "qa"):
@@ -191,6 +199,7 @@ async def health(request: Request):
           responses={503: {"description": "Model unavailable or busy. Retry later."}})
 def answer(payload: Question, request: Request):
     """Ask a question about the corpus loaded at startup."""
+    refuse_personal_data(payload.question)
     acquire_slot(request)
     try:
         return request.state.qa.answer(payload.question)
@@ -265,6 +274,7 @@ async def replace_library(request: Request):
 
 @app.post("/api/ask", response_model=WebAnswer)
 def web_ask(payload: WebQuestion, request: Request):
+    refuse_personal_data(payload.question)
     acquire_slot(request)
     try:
         library = request.state.library["current"]

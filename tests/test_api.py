@@ -70,6 +70,15 @@ class AnswerAPITests(unittest.TestCase):
             self.assertEqual(self.client.post("/v1/answers", json=body).status_code, 422)
         self.infer.assert_not_called()
 
+    def test_personal_data_never_reaches_inference_or_the_response(self):
+        with self.assertNoLogs("policy", level="DEBUG"):
+            response = self.ask("Mr. Dela Cruz, 0917 555 0123, wants to close a deposit")
+        self.assertEqual(response.status_code, 422)
+        self.assertIn("a long number and a name", response.json()["detail"])
+        for value in ("Cruz", "0917"):
+            self.assertNotIn(value, response.text)
+        self.infer.assert_not_called()
+
     def test_errors_release_the_slot_without_exposing_internal_details(self):
         self.infer.side_effect = [ContextLimitError("internal"), ValueError("internal"),
                                   withheld("model_reported_unknown")]
