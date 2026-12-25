@@ -10,7 +10,7 @@ on:
       - 'policy_copilot/dense_retrieval.py'
       - 'policy_copilot/reranking.py'
       - 'requirements/embeddings.txt'
-      - 'data/retrieval_v1/**'
+      - 'data/retrieval_v2/**'
       - '.github/workflows/dense-benchmark.yml'
 
 permissions:
@@ -38,7 +38,7 @@ jobs:
             'policy_copilot/dense_retrieval.py' \
             'policy_copilot/reranking.py' \
             'requirements/embeddings.txt' \
-            'data/retrieval_v1' \
+            'data/retrieval_v2' \
             '.github/workflows/dense-benchmark.yml'; then
             echo "run=false" >> "$GITHUB_OUTPUT"
           else

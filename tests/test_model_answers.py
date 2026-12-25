@@ -103,7 +103,7 @@ class CitedAnswerTests(unittest.TestCase):
             {"status": "rejected", "reason": "support_check_rejected", "citations": []},
             {"status": "rejected", "reason": "support_check_rejected", "citations": []},
         ]
-        report = evaluate_answers(labels, qa)
+        report = evaluate_answers(labels, qa, {"source": "source", "wrong": "wrong"})
         self.assertEqual(report["answered_with_relevant_citations"], 1)
         self.assertEqual(report["false_answers"], 1)
         self.assertEqual(report["correct_abstentions"], 1)
@@ -114,7 +114,7 @@ class CitedAnswerTests(unittest.TestCase):
 
     def test_cli_selects_the_expected_questions_without_loading_models(self):
         for args, split, count, prefix in [
-            ([], "development", 21, "q"), (["--split", "held-out"], "held-out", 20, "h"),
+            ([], "development", 93, "q"), (["--split", "held-out"], "held-out", 20, "h"),
         ]:
             with self.subTest(split=split), patch("evaluation.answers.PolicyQA") as qa, patch("builtins.print") as output:
                 qa.return_value.answer.return_value = {"status": "abstained", "citations": []}
@@ -132,9 +132,9 @@ class CitedAnswerTests(unittest.TestCase):
         qa = Mock()
         qa.answer.side_effect = [
             {"status": "answered", "citations": [{"source": source} for source in sources]}
-            for sources in (["a", "a"], ["b", "a"], ["a", "b", "c"])
+            for sources in (["a", "a"], ["b", "copy of a"], ["a", "b", "c"])
         ]
-        report = evaluate_answers(labels, qa)
+        report = evaluate_answers(labels, qa, {"a": "a", "b": "b", "c": "c", "copy of a": "a"})
         self.assertEqual(report["answered_with_relevant_citations"], 2)
         self.assertEqual(report["answered_with_all_and_only_relevant_citations"], 1)
         self.assertEqual([row["citations_match_all_labels"] for row in report["queries"]], [False, True, False])
@@ -151,7 +151,7 @@ class CitedAnswerTests(unittest.TestCase):
         labels = {"version": "test", "split": "development", "queries": [
             {"question": "What are the fees?", "relevant_ids": ["price", "discount"]},
         ]}
-        row = evaluate_answers(labels, qa)["queries"][0]
+        row = evaluate_answers(labels, qa, {"hours": "hours", "price": "price"})["queries"][0]
         self.assertEqual(row["citations"], [])
         self.assertEqual(row["dense_top_five"], ["hours", "price"])
         self.assertEqual(row["reranked_top_five"], ["price", "hours"])
