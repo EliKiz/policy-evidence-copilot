@@ -215,3 +215,5 @@ order depend on the PDF text layer. The command lists pages without text
 on stderr and preserves the original page numbering. Run OCR separately
 for scans. Encrypted PDFs and files without any extractable text stop
 ingestion before the previous corpus is replaced.
+
+<!-- Temporary line to check the merge gates. -->
