@@ -6,7 +6,7 @@ from unicodedata import normalize
 DATE = re.compile(r"(?<![\w-])(?:\d{4}-\d{2}-\d{2}|\d{1,2}[./]\d{1,2}[./]\d{4})(?:[ T]\d{1,2}:\d{2}(?::\d{2})?)?(?![\w-])")
 # One dash between two plain amounts, such as "5000 - 10000", and no further digit groups.
 AMOUNT = r"[1-9]\d{0,6}(?:\.\d{2})?"
-AMOUNT_RANGE = re.compile(rf"(?<![\d+(./-])(?<![\d)] ){AMOUNT} ?- ?{AMOUNT}(?![\d./-]*\d| ?-? ?\(?\d)")
+AMOUNT_RANGE = re.compile(rf"(?<![\d+(./-])(?<![\d)-] ){AMOUNT} ?- ?{AMOUNT}(?![\d./-]*\d| ?-? ?\(?\d)")
 WORD = r"[^\W\d_][\w.'’-]*"
 CAPITALIZED = r"(?=[^\W\d_a-z])" + WORD
 # "My name is wrong on the card" is a policy question.
