@@ -272,7 +272,7 @@ class CitedAnswerTests(unittest.TestCase):
                 self.assertEqual(model.complete.call_count, 3)
 
     def test_clause_labels_stay_with_their_verbatim_evidence(self):
-        for marker in ("2.", "1.9.", "a.", "- 3.", "Section 4.", "Clause IV."):
+        for marker in ("2.", "1.9.", "a.", "- 3.", "Section 4.", "Clause IV.", "2. a.", "Section 3. ii."):
             with self.subTest(marker=marker):
                 rule = f"{marker}  Bring a current pass."
                 hit = Hit("rules#1", f"General terms.\n{rule} Ask at reception.", 1)

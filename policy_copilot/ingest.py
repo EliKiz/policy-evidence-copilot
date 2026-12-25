@@ -14,9 +14,11 @@ MAX_CHARS = 600
 
 
 SENTENCE_END = re.compile(r"""[.!?]["')\]\u00bb\u201d\u2019]*(?=\s)""")
-# Clause numbers and list markers that start a line: "2.", "1.9.", "a.", "- 3.", "Section 4."
+# Nested markers such as "2. a." need whitespace between their parts.
+MARKER_PART = r"(?:\d+(?:\.\d+)*|[a-z]|[ivxlc]+)\."
 LIST_MARKER = re.compile(
-    r"\s*(?:[-*+>]\s+)*(?:(?:section|article|clause|rule)\s+)?(?:\d+(?:\.\d+)*|[a-z]|[ivxlc]+)\.", re.I)
+    rf"\s*(?:[-*+>]\s+)*(?:(?:section|article|clause|rule)\s+)?{MARKER_PART}(?:\s+{MARKER_PART})*", re.I
+)
 
 
 def sentence_ends(text, start, limit):
