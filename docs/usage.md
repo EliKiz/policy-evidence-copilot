@@ -226,39 +226,6 @@ for the in-process test client) and run
 `RUN_MODEL_API_TESTS=1` with the demo dependencies installed to also check
 the two requests against the real CPU models. CI runs both checks.
 
-## Trace answers with Langfuse
-
-[Langfuse](https://langfuse.com) shows each question as a trace: which passages the
-search and the reranker returned, which sentences the model picked, what the check
-said and how long each step took. It is off until you set the keys.
-
-Run Langfuse on your own machine from a separate folder, with the
-[official Compose file](https://langfuse.com/self-hosting/deployment/docker-compose).
-The Python package here needs Langfuse 4. Create a project in its web interface, then:
-
-```sh
-python -m pip install -r requirements/api.txt  # includes the Langfuse package
-export LANGFUSE_BASE_URL=http://127.0.0.1:3000
-export LANGFUSE_PUBLIC_KEY=pk-lf-...
-export LANGFUSE_SECRET_KEY=sk-lf-...
-python -m evaluation.answers --output report.json
-```
-
-An evaluation run becomes one session. Each answerable question gets the score
-`complete answer` and each unanswerable one `correct refusal`, counted as in the
-quality gate. Compare the averages of two sessions to compare two models.
-
-The API and the command line send traces with the same variables. For the Compose API
-on a Mac or Windows, use `http://host.docker.internal:3000` as the address.
-
-Traces hold the question, passage IDs (which include file names), sentence numbers,
-the outcome, token counts and error types. They leave out document text, prompts and
-error messages. A question that the [personal data check](#personal-data-in-questions)
-recognizes is withheld, but the check misses some, so keep Langfuse inside your
-network. The address is required, because the Langfuse package would otherwise
-send traces to its cloud. When Langfuse is down, answers still work and the traces are lost,
-but a command can take up to a few minutes to exit after a long evaluation.
-
 ## Ask about local files
 
 After installing the dependencies above, try this synthetic example from
