@@ -50,6 +50,12 @@ class ContextLimitError(ValueError):
     """The question and evidence cannot fit in a single model call."""
 
 
+def model_identity():
+    """Name the requested model. Only the default name refers to the pinned file."""
+    name = os.environ.get("POLICY_LLM_MODEL", MODEL_FILE)
+    return {"name": name, **({"id": MODEL_ID, "revision": REVISION} if name == MODEL_FILE else {})}
+
+
 class ServerModel:
     """Qwen behind an OpenAI-compatible server, such as llama.cpp, Ollama or vLLM."""
 
@@ -57,14 +63,14 @@ class ServerModel:
         self.url = os.environ.get("POLICY_LLM_URL", "http://127.0.0.1:8081").rstrip("/")
         if not self.url.startswith(("http://", "https://")):
             raise ValueError("POLICY_LLM_URL must start with http:// or https://")
-        self.name = os.environ.get("POLICY_LLM_MODEL", MODEL_FILE)
+        self.name = model_identity()["name"]
         # Fail at startup, not on the first question.
         with urlopen(self.url + "/v1/models", timeout=10):
             pass
 
     def complete(self, instruction, data, limit):
         # Escape chat-template control tokens in both document and question fields.
-        payload = json.dumps(data, ensure_ascii=True).replace("<", "\\u003c").replace(">", "\\u003e")
+        payload = json.dumps(data, ensure_ascii=False).replace("<", "\\u003c").replace(">", "\\u003e")
         body = {
             "model": self.name, "temperature": 0, "max_tokens": limit,
             "messages": [{"role": "system", "content": instruction}, {"role": "user", "content": payload}],

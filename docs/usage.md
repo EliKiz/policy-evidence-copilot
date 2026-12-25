@@ -130,6 +130,9 @@ export POLICY_LLM_URL=http://127.0.0.1:11434
 export POLICY_LLM_MODEL=hf.co/unsloth/Qwen3.5-4B-GGUF:Q4_K_M
 ```
 
+In the Ollama settings, set the context length to at least 16k. With a shorter one,
+Ollama can cut a long request without an error.
+
 Then install the Python packages as described in the next two sections and start the
 API, or measure the answers with your local model:
 
