@@ -36,6 +36,18 @@ The `models` volume caches downloads and `corpus` stores the embedding index and
 any ingested document text. Both survive `docker compose down`. Adding
 `--volumes` deletes them, including the ingested text.
 
+## Personal data in questions
+
+The API refuses a question that seems to contain an email address, a number of nine
+or more digits, or a name introduced by words such as "Mr." or "my name is". It
+returns HTTP 422 and asks for a general question. The value is not logged, repeated
+or sent to the answer model.
+
+This catches common mistakes, not everything. It misses names without such words,
+street addresses and details that identify someone together. Uploaded documents and
+command line questions are not checked. Add a local entity recognizer, such as
+Presidio, before you connect a model outside your own network.
+
 ## Indexing jobs
 
 In Compose, the API and worker communicate through a private Redis service.

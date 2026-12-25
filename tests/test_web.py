@@ -245,6 +245,14 @@ class WebTests(unittest.TestCase):
         self.assertEqual(result.status_code, 422)
         self.assertNotIn("private", result.text)
 
+    def test_personal_data_is_refused_before_inference(self):
+        with patch.object(PolicyQA, "answer") as answer:
+            result = self.ask(self.library()["revision"], "Can ana@example.com close her card?")
+        self.assertEqual(result.status_code, 422)
+        self.assertIn("an email address", result.json()["detail"])
+        self.assertNotIn("ana@", result.text)
+        answer.assert_not_called()
+
     def test_answer_failure_is_logged_without_the_question(self):
         revision = self.library()["revision"]
         with patch.object(PolicyQA, "answer", side_effect=RuntimeError("private")), \
