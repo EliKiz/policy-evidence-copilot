@@ -60,7 +60,9 @@ the bundled library, and a Redis worker indexes uploads in the background.
 Measured on 299 synthetic passages with copies, outdated rules and similar
 products. The main weakness is visible: half of the unanswerable development
 questions still get a related quote instead of a refusal. CI blocks changes that
-make these development results worse. [Evaluation](docs/evaluation.md) covers the
+make these development results worse. The held-out questions were seen during
+development and while the documents were written, so this is a regression check,
+not an unbiased benchmark or a quality guarantee. [Evaluation](docs/evaluation.md) covers the
 method, retrieval scores and limits.
 
 ## More

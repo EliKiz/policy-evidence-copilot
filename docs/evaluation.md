@@ -18,7 +18,9 @@ runs in CI on CPU.
 ## Answers
 
 Results of the [December 25 run](https://github.com/EliKiz/policy-evidence-copilot/actions/runs/51733759736).
-Two development labels were corrected after it, and the table uses the corrected labels.
+After it, two questions (`q80`, `q85`) were relabeled as answerable, because the
+documents say that the matter is still open and the system quoted exactly that.
+This raised both development scores: before it, they were 51 of 71 and 10 of 22.
 
 | Split | Complete answers with exact sources | Unanswerable questions refused |
 |---|---:|---:|
