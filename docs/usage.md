@@ -39,11 +39,13 @@ any ingested document text. Both survive `docker compose down`. Adding
 ## Personal data in questions
 
 The API refuses a question that seems to contain an email address, a number of nine
-or more digits, or a name introduced by words such as "Mr." or "my name is". It
+or more digits in one group or split by spaces or dashes, or a name introduced by words such as "Mr." or "my name is". It
 returns HTTP 422 and asks for a general question. The value is not logged, repeated
 or sent to the answer model.
 
-This catches common mistakes, not everything. It misses names without such words,
+This catches common mistakes, not everything. It accepts a range of two
+round amounts such as "5000-10000", so it misses an identifier that looks the same.
+It also misses names without such words,
 street addresses and details that identify someone together. Uploaded documents and
 command line questions are not checked. Add a local entity recognizer, such as
 Presidio, before you connect a model outside your own network.

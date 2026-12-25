@@ -4,8 +4,9 @@ import re
 from unicodedata import normalize
 
 DATE = re.compile(r"(?<![\w-])(?:\d{4}-\d{2}-\d{2}|\d{1,2}[./]\d{1,2}[./]\d{4})(?:[ T]\d{1,2}:\d{2}(?::\d{2})?)?(?![\w-])")
-# One dash between two plain amounts, such as "5000 - 10000", and no further digit groups.
-AMOUNT = r"[1-9]\d{0,6}(?:\.\d{2})?"
+# One dash between two round amounts, such as "5000 - 10000", and no further digit groups.
+# Other pairs can be phone or account numbers, such as "917-5551234".
+AMOUNT = r"[1-9]\d{0,4}00(?:\.\d{2})?"
 AMOUNT_RANGE = re.compile(rf"(?<![\d+(./-])(?<![\d)-] ){AMOUNT} ?- ?{AMOUNT}(?![\d./-]*\d| ?-? ?\(?\d)")
 WORD = r"[^\W\d_][\w.'’-]*"
 CAPITALIZED = r"(?=[^\W\d_a-z])" + WORD
