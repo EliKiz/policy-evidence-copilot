@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 
 from evaluation.retrieval import load_dataset, original_ids
-from policy_copilot.model_answers import MODEL_ID, REVISION, PolicyQA
+from policy_copilot.model_answers import MODEL_FILE, MODEL_ID, REVISION, PolicyQA
 
 
 def evaluate_answers(labels, qa, originals):
@@ -28,7 +28,7 @@ def evaluate_answers(labels, qa, originals):
     positive = [row for row in rows if row["relevant_ids"]]
     negative = [row for row in rows if not row["relevant_ids"]]
     return {
-        "model": {"id": MODEL_ID, "revision": REVISION}, "dataset": labels["version"], "split": labels["split"],
+        "model": {"id": MODEL_ID, "file": MODEL_FILE, "revision": REVISION}, "dataset": labels["version"], "split": labels["split"],
         "answerable": len(positive), "answered": sum(row["status"] == "answered" for row in positive),
         "answered_with_relevant_citations": sum(row["citations_match_labels"] for row in positive),
         "answered_with_all_and_only_relevant_citations": sum(row["citations_match_all_labels"] for row in positive),

@@ -14,8 +14,8 @@ answer the question. If not, the user gets a refusal instead of a guess.
 
 ## Try it
 
-You need Docker with Compose v2 and several GB of disk space. The answer model
-alone takes about 6 GB of memory. The first start downloads the models.
+You need Docker with Compose v2, about 8 GB of memory for Docker and several GB of
+disk space. The first start downloads the models. The answer model is a 2.7 GB file.
 
 ```sh
 docker compose up --build --wait --wait-timeout 900
@@ -47,7 +47,7 @@ flowchart LR
 ```
 
 Everything runs locally on CPU: MiniLM embeddings, a MiniLM cross-encoder and
-Qwen2.5-1.5B-Instruct. FastAPI serves the API and web interface, Qdrant searches
+Qwen3.5-4B in a separate llama.cpp server. FastAPI serves the API and web interface, Qdrant searches
 the bundled library, and a Redis worker indexes uploads in the background.
 
 ## Results

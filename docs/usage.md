@@ -110,9 +110,33 @@ replaces the local corpus. Recreate the API with the same `POLICY_CORPUS`
 setting after updates. Running the first startup command with that variable
 unset selects Riverglass again.
 
+## Develop locally
+
+Run the API from your checkout and keep only the answer model in Docker. Its
+server listens on `127.0.0.1:8081`, where the API and the command line look for it
+by default.
+
+```sh
+docker compose up --detach --wait --wait-timeout 900 llm
+```
+
+Docker on a Mac cannot use the GPU. LM Studio can: load Qwen3.5-4B there, start its
+local server and point the application to it instead of running the command above.
+
+```sh
+export POLICY_LLM_URL=http://127.0.0.1:1234
+export POLICY_LLM_MODEL=<the model identifier shown in LM Studio>
+```
+
+Any server with an OpenAI-compatible API works the same way, including vLLM on a
+GPU machine. Questions and document passages are sent to that server, so keep it
+inside your own network. Requests carry no API key. Another model or build can give
+different answers: the published results apply only to the pinned one.
+
 ## Run without Docker
 
-Use Python 3.11 on Linux. Inference runs on CPU.
+Start an answer model server as described above. Use Python 3.11 on Linux.
+Inference runs on CPU.
 
 ```sh
 python3.11 -m venv .venv

@@ -87,7 +87,7 @@ def audit(report):
     labels = json.loads(LABELS.read_text(encoding="utf-8"))
     split = report["split"]
     if split not in ("development", "held-out"):
-        raise ValueError("Expected one FP32 answer evaluation split")
+        raise ValueError("Expected one answer evaluation split")
     corpus, questions = load_dataset(split=split)
     docs = {p["id"]: p["text"] for p in corpus["passages"]}
     originals = original_ids(corpus)
