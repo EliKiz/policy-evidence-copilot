@@ -29,16 +29,16 @@ of the same day, with Qwen3.5-4B in 4-bit quantization (Q4_K_M).
 | Held-out | 16 of 16 | 4 of 4 |
 
 Identical runners agree, but another processor can change single answers. The four runs,
-on two processor types, gave the same 61 complete and nine false answers. An
-[earlier run](https://github.com/EliKiz/policy-evidence-copilot/actions/runs/51923269503) on a third type completed 62,
-with older wording for seven unanswerable questions.
+on two processor types, gave the same 61 complete and nine false answers. In an
+[earlier run](https://github.com/EliKiz/policy-evidence-copilot/actions/runs/51923269503) with seven different
+unanswerable questions, one of four jobs, on another processor type, completed 62.
 
 **Nine of 60 unanswerable questions got an answer.** The model quotes a real rule that
 does not answer the question, for example the title release of a car loan for a question
 about a mortgage. With the first 20 questions alone, the result was one of 20, which hid
 the problem.
 
-Qwen3.8-27B in 2-bit quantization answered none of the 60 and completed 61 of 73.
+Qwen3.8-27B in 2-bit quantization answered none of the 60 and [completed 61 of 73](https://github.com/EliKiz/policy-evidence-copilot/actions/runs/51923269503).
 Each question ran once, seven of them in a [separate run](https://github.com/EliKiz/policy-evidence-copilot/actions/runs/51925370972). It needed 9,700 seconds for the 133 questions on the same kind of runners, against 700
 to 2,100 for Qwen3.5-4B, so it needs a GPU. It has not been tested at higher precision
 or on the held-out questions.
@@ -119,7 +119,8 @@ python -m evaluation.retrieval --retriever compare --rerank --split held-out
 
 Two checks protect quality on every pull request. Both use the development
 questions only, so nobody tunes the system to the held-out ones. The limits record
-the current results, with one answer to spare for processors not measured yet. They are not targets.
+the current results, with one complete answer to spare for
+processors not measured yet. They are not targets.
 
 | Check | Fails when |
 |---|---|
