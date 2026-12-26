@@ -1,45 +1,60 @@
-name: Answer model experiment
+name: Validity experiment
 on:
   push:
     branches: ['experiment/**']
 permissions:
   contents: read
 jobs:
-  start-script:
+  spread:
+    strategy:
+      fail-fast: false
+      matrix:
+        run: [1, 2, 3, 4]
     runs-on: ubuntu-24.04
     timeout-minutes: 40
+    env:
+      OMP_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          path: policy-evidence-copilot
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.11'
       - run: |
-          mv policy-evidence-copilot/throwaway/start-policy-copilot.sh .
-          # Docker Desktop provides this name by itself, Linux does not.
-          printf 'services:\n  api:\n    extra_hosts: ["host.docker.internal:host-gateway"]\n' > policy-evidence-copilot/compose.override.yaml
-          mv policy-evidence-copilot/compose.yaml policy-evidence-copilot/compose.yml
-          mv policy-evidence-copilot/compose.yml policy-evidence-copilot/compose.yaml
-          printf 'POLICY_LLM_THREADS=4' > policy-evidence-copilot/.env  # no final newline
-          python3 -m http.server 3000 --bind 127.0.0.1 >/dev/null 2>&1 & other=$!; sleep 2
-          printf 'me@example.com\nthrowaway-ci-pass\n' | bash start-policy-copilot.sh 2>&1 | grep '^!!' || true
-          kill $other; sleep 1
-          shellcheck start-policy-copilot.sh || true
-          # Linux reaches the host through the bridge address, which a loopback port refuses.
-          sed -i 's/"127.0.0.1:3000:3000"/"3000:3000"/' start-policy-copilot.sh
-          printf 'me@example.com\nthrowaway-ci-pass\n' | bash start-policy-copilot.sh 2>&1 | grep -vE "Pull|Extract|Download|Waiting|Layer|^#"
-          sed 's/KEY=.*/KEY=(set)/' policy-evidence-copilot/.env; ls -l policy-evidence-copilot/.env; docker ps --format '{{.Names}} {{.Ports}}'
-      - name: Ask and read the trace back
-        run: |
-          curl -fsS -H 'Content-Type: application/json' http://127.0.0.1:8000/v1/answers -d '{"question":"I misplaced my debit card at home. Can I turn off spending and switch it back on?"}'; echo
-          sleep 40; . policy-evidence-copilot/.env
-          curl -sS -u "$LANGFUSE_PUBLIC_KEY:$LANGFUSE_SECRET_KEY" 'http://127.0.0.1:3000/api/public/v2/observations?limit=50&fields=core,basic' | grep -o '"name":"[^"]*"' | sort | uniq -c
-      - name: Log in with the chosen password
-        run: |
-          t=$(curl -sS -c c.txt http://localhost:3000/api/auth/csrf | python3 -c 'import json,sys;print(json.load(sys.stdin)["csrfToken"])')
-          curl -sS -b c.txt -c c.txt -o /dev/null -w 'login %{http_code}\n' --data-urlencode "csrfToken=$t" --data-urlencode email=me@example.com --data-urlencode password=throwaway-ci-pass http://localhost:3000/api/auth/callback/credentials
-          curl -sS -b c.txt http://localhost:3000/api/auth/session | head -c 700
-      - name: Second start keeps everything
-        run: |
-          before=$(md5sum < policy-evidence-copilot/.env)
-          bash start-policy-copilot.sh < /dev/null 2>&1 | tail -4
-          [ "$before" = "$(md5sum < policy-evidence-copilot/.env)" ] && echo same settings
+          python -m pip install -q --index-url https://download.pytorch.org/whl/cpu torch==2.10.0
+          python -m pip install -q -r requirements/embeddings.txt -r requirements/api-test.txt
+      - run: docker compose up --detach --wait --wait-timeout 900 llm
+      - run: |
+          lscpu | grep "Model name"
+          python -m evaluation.answers --output "$RUNNER_TEMP/r.json" > /dev/null
+          python -m evaluation.coverage "$RUNNER_TEMP/r.json" > "$RUNNER_TEMP/c.json"
+          python - "$RUNNER_TEMP" <<'P'
+          import json,sys
+          r=json.load(open(sys.argv[1]+"/r.json")); c=json.load(open(sys.argv[1]+"/c.json"))
+          ok=[q["id"] for q in c["queries"] if q["exact_sources"] and not q["missing"]]
+          print("SPREAD",json.dumps({"complete":c["complete_with_exact_sources"],"incomplete":c["incomplete_answers"],"false":[q["id"] for q in r["queries"] if not q["relevant_ids"] and q["status"]=="answered"],"unverified":r["unverified_outputs"],"notok":[q["id"] for q in c["queries"] if q["id"] not in ok]}))
+          P
+  search:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: docker compose up --build --detach --wait --wait-timeout 900
+      - run: docker compose exec -T -e POLICY_SEARCH=qdrant api python -m evaluation.qdrant_parity
+      - run: |
+          for s in development held-out; do docker compose exec -T api python -m evaluation.retrieval --retriever compare --rerank --split $s > $s.json; python3 - $s.json <<'P'
+          import json,sys
+          s=open(sys.argv[1]).read(); d=json.JSONDecoder(); i=s.index('{')
+          def walk(x,n=''):
+              if isinstance(x,dict):
+                  if 'ranking' in x: print('RANK',sys.argv[1],n,json.dumps(x['ranking']),x.get('mean_search_ms',x.get('latency')),'missed',[q['id'] for q in x['queries'] if q['relevant_ids'] and q['recall_at_5']<1]); return
+                  for k,v in x.items(): walk(v,n+'/'+k)
+              elif isinstance(x,list):
+                  for k,v in enumerate(x): walk(v,n+'/'+str(k))
+          walk(d.raw_decode(s[i:])[0])
+          P
+          done

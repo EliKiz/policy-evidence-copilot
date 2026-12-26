@@ -15,12 +15,28 @@ class VectorStoreTests(unittest.TestCase):
         request.side_effect = [{"exists": True}, {}, {"points": [{"id": 1, "score": 1.0}]},
                                {"points": []}]
         dense.index = QdrantIndex(dense)
-        self.assertEqual(request.call_args.args[1]["points"][1], {"id": 1, "vector": (0, 1)})
+        self.assertEqual(request.call_args.args[1]["points"][1], {
+            "id": 1, "vector": (0, 1), "payload": {"valid_from": "1900-01-01", "valid_to": "9999-12-31"}})
         hit, = dense.search("question", k=1)
         self.assertEqual((hit.source, hit.text), ("b", "second"))
         self.assertTrue(request.call_args.args[1]["params"]["exact"])
         with self.assertRaises(RuntimeError):
             dense.index.search_vector([0, 1], 1)
+
+    @patch("policy_copilot.vector_store.today", return_value="2026-06-01")
+    @patch("policy_copilot.vector_store.request")
+    def test_lookup_asks_only_for_passages_in_force(self, request, _):
+        encoder = Mock(dimensions=2, identity={"id": "test"})
+        encoder.encode.side_effect = [[[1, 0], [0, 1]], [[1, 0]]]
+        dense = DenseRetriever([{"id": "old", "text": "first", "valid_to": "2024-12-31"},
+                                {"id": "new", "text": "second"}], encoder)
+        request.side_effect = [{"exists": False}, {}, {}, {"points": [{"id": 1, "score": 0.0}]}]
+        dense.index = QdrantIndex(dense)
+        self.assertEqual(request.call_args.args[1]["points"][0]["payload"]["valid_to"], "2024-12-31")
+        self.assertEqual([hit.source for hit in dense.search("question", k=5)], ["new"])
+        self.assertEqual(request.call_args.args[1]["filter"], {"must": [
+            {"key": "valid_from", "range": {"lte": "2026-06-01"}},
+            {"key": "valid_to", "range": {"gte": "2026-06-01"}}]})
 
     def test_parity_checks_order_and_relevant_candidates_beyond_five(self):
         cases = [{"id": "example", "relevant_ids": ["f"]}]

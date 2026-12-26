@@ -7,6 +7,7 @@ from urllib.error import URLError
 from urllib.request import Request, urlopen
 
 from policy_copilot.lexical import Hit
+from policy_copilot.validity import today
 
 
 def request(path, body=None, method="GET"):
@@ -20,9 +21,10 @@ def request(path, body=None, method="GET"):
 class QdrantIndex:
     def __init__(self, dense):
         self.documents = dense.documents
+        self.validity = dense.validity
         digest = hashlib.sha256(json.dumps(dense.metadata, sort_keys=True).encode())
-        for doc, vector in zip(self.documents, dense.vectors, strict=True):
-            digest.update(json.dumps([doc, vector]).encode())
+        for row in zip(self.documents, dense.vectors, self.validity, strict=True):
+            digest.update(json.dumps(row).encode())
         self.path = "collections/policy_" + digest.hexdigest()
         for attempt in range(30):
             try:
@@ -37,16 +39,21 @@ class QdrantIndex:
                                             "distance": "Cosine"}}, "PUT")
         # Replay all batches so interrupted uploads cannot leave a partial index.
         for start in range(0, len(dense.vectors), 128):
-            points = [{"id": i, "vector": v}
-                      for i, v in enumerate(dense.vectors[start:start + 128], start)]
+            points = [{"id": i, "vector": dense.vectors[i],
+                       "payload": dict(zip(("valid_from", "valid_to"), self.validity[i]))}
+                      for i in range(start, min(start + 128, len(dense.vectors)))]
             request(self.path + "/points?wait=true", {"points": points}, "PUT")
 
     def search_vector(self, query, k):
+        day = today()
         result = request(self.path + "/points/query", {
             "query": query, "limit": k, "params": {"exact": True},
+            "filter": {"must": [{"key": "valid_from", "range": {"lte": day}},
+                                {"key": "valid_to", "range": {"gte": day}}]},
             "with_payload": False, "with_vector": False,
         }, "POST")
         hits = [Hit(*self.documents[row["id"]], row["score"]) for row in result["points"]]
-        if len(hits) != min(k, len(self.documents)):
+        in_force = sum(start <= day <= end for start, end in self.validity)
+        if len(hits) != min(k, in_force):
             raise RuntimeError("Incomplete Qdrant search result")
         return sorted(hits, key=lambda hit: (-hit.score, hit.source))

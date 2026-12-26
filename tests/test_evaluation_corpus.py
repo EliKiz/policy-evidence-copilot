@@ -19,6 +19,15 @@ class EvaluationCorpusTests(unittest.TestCase):
         for copy in (p for p in full if "duplicate_of" in p):
             self.assertEqual(copy["text"], originals[copy["duplicate_of"]])
 
+    def test_every_outdated_rule_has_an_end_date_and_no_question_needs_one(self):
+        full = passages("retrieval_v2")
+        outdated = {p["id"] for p in full if p["text"].startswith(("Archived rule", "Superseded in"))}
+        self.assertEqual({p["id"] for p in full if "valid_to" in p}, outdated)
+        self.assertEqual(len(outdated), 26)
+        for name in ("queries.json", "held_out.json"):
+            queries = json.loads((DATA / "retrieval_v2" / name).read_text(encoding="utf-8"))["queries"]
+            self.assertFalse(outdated & {key for query in queries for key in query["relevant_ids"]})
+
 
 if __name__ == "__main__":
     unittest.main()
