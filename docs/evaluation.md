@@ -1,7 +1,7 @@
 # Evaluation
 
 The evaluation uses 299 passages from 58 documents of Riverglass, a fictional
-bank, with 93 development and 20 held-out questions. The documents are messy on
+bank, with 133 development and 20 held-out questions. The documents are messy on
 purpose:
 
 - 24 verbatim copies of rules in a branch handbook and a call center FAQ
@@ -10,7 +10,8 @@ purpose:
 - similar rules for similar products, such as savings and deposits
 - meeting notes, template letters and empty pages
 
-Twenty development and four held-out questions have no answer in the documents.
+Sixty development and four held-out questions have no answer in the documents. Most
+ask for a detail that a similar rule leaves out, or that only another product has.
 Labels name the original passage, and a verbatim copy counts as the original.
 The data is in `data/retrieval_v2`, which the workspace also opens by default. The
 command line demo keeps the 30 passages in `data/retrieval_v1`, which are also part of the evaluation set. Everything below
@@ -18,21 +19,34 @@ runs in CI on CPU.
 
 ## Answers
 
-Development results of [four December 26 runs](https://github.com/EliKiz/policy-evidence-copilot/actions/runs/51895460220)
+Development results of [four December 26 runs](https://github.com/EliKiz/policy-evidence-copilot/actions/runs/51925370972)
 and the [held-out run](https://github.com/EliKiz/policy-evidence-copilot/actions/runs/51898684242)
 of the same day, with Qwen3.5-4B in 4-bit quantization (Q4_K_M).
 
 | Split | Complete answers with exact sources | Unanswerable questions refused |
 |---|---:|---:|
-| Development | 61 or 62 of 73 | 19 of 20 |
+| Development | 61 or 62 of 73 | 51 of 60 |
 | Held-out | 16 of 16 | 4 of 4 |
 
-Identical runners agree, but another processor can change single answers.
+Identical runners agree, but another processor can change single answers. The four runs,
+on two processor types, gave the same 61 complete and nine false answers. An
+[earlier run](https://github.com/EliKiz/policy-evidence-copilot/actions/runs/51923269503) on a third type completed 62,
+with older wording for seven unanswerable questions.
+
+**Nine of 60 unanswerable questions got an answer.** The model quotes a real rule that
+does not answer the question, for example the title release of a car loan for a question
+about a mortgage. With the first 20 questions alone, the result was one of 20, which hid
+the problem.
+
+Qwen3.8-27B in 2-bit quantization answered none of the 60 and completed 61 of 73.
+Each question ran once, seven of them in a [separate run](https://github.com/EliKiz/policy-evidence-copilot/actions/runs/51925370972). It needed 9,700 seconds for the 133 questions on the same kind of runners, against 700
+to 2,100 for Qwen3.5-4B, so it needs a GPU. It has not been tested at higher precision
+or on the held-out questions.
 
 Before the outdated rules had end dates, the results were 55 or 56 of 73 and 15 of 16. Refusals did
 not change. The gain depends on correct dates: the 26 rules got theirs from their own
 "archived" or "superseded" label, and uploaded files have no dates. The table below
-is from before that change.
+is from before that change and uses the first 20 unanswerable questions.
 
 The model was chosen on the development questions. The held-out questions were run
 only for the chosen one. Evaluation time includes model loading and search on a
@@ -52,12 +66,15 @@ in general.
 
 What remains:
 
+- **False answers.** Nine unanswerable questions, as described above.
 - **Incomplete answers.** Four answers omit a required sentence.
 - **Extra sources and refusals.** Seven or eight more answers cite a source that is not
   needed, or were refused although the documents hold the answer.
 
 Two questions (`q80`, `q85`) were relabeled as answerable after the first run on
-this corpus, because the documents say that the matter is still open.
+this corpus, because the documents say that the matter is still open. Seven of the 40 unanswerable questions
+added later were replaced because a second AI model, which did not see the labels, found
+them debatable.
 
 ```sh
 python -m evaluation.answers --split held-out --output report.json
@@ -107,11 +124,12 @@ the current results, with one answer to spare for processors not measured yet. T
 | Check | Fails when |
 |---|---|
 | `Retrieval quality` | More than 1 of 73 questions misses a labeled passage in the reranked top five |
-| `Answer quality` | Fewer than 60 of 73 answers are complete with exact sources, more than 4 displayed answers omit a required sentence, more than 1 of 20 unanswerable questions gets an answer, or any output is malformed |
+| `Answer quality` | Fewer than 60 of 73 answers are complete with exact sources, more than 4 displayed answers omit a required sentence, more than 9 of 60 unanswerable questions get an answer, or any output is malformed |
 
 A pull request that changes nothing either check measures passes at once. When a
 result improves, tighten its limit in `evaluation/coverage.py` or
-`evaluation/retrieval.py`. Do not loosen a limit to make a pull request pass.
+`evaluation/retrieval.py`. Do not loosen a limit to make a pull request pass. The false answer limit went
+from 1 of 20 to 9 of 60 when 40 questions were added, not because answers got worse.
 
 ## Limits
 
