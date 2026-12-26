@@ -8,7 +8,7 @@ from threading import Event
 import unittest
 from unittest.mock import patch
 
-from evaluation.retrieval import load_dataset
+from evaluation.retrieval import load_dataset, original_ids
 from policy_copilot.model_answers import CORPUS, ContextLimitError, NO_ANSWER, check_passage, withheld
 
 
@@ -130,8 +130,12 @@ class ModelAPITests(unittest.TestCase):
             result = ask("q04")
             source, = cases["q04"]["relevant_ids"]
             self.assertEqual(result["status"], "answered")
-            self.assertIn(f"[{source}]", result["answer"])
-            self.assertEqual(result["citations"], [{"source": source, "quote": passages[source]}])
+            self.assertTrue(result["citations"])
+            for citation in result["citations"]:
+                # A verbatim copy counts as the original.
+                self.assertEqual(original_ids(corpus)[citation["source"]], source)
+                self.assertIn(f"[{citation['source']}]", result["answer"])
+                self.assertEqual(citation["quote"], passages[source])
             refusal = ask("q17")
             self.assertIn(refusal["status"], ("abstained", "rejected"))
             self.assertEqual(refusal["answer"], NO_ANSWER)

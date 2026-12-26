@@ -1,42 +1,78 @@
-name: Validity experiment
+name: Editor role experiment
 on:
   push:
     branches: ['experiment/**']
 permissions:
   contents: read
+
 jobs:
-  search:
+  compose:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 35
+    env:
+      POLICY_EDITOR_KEY: throwaway-ci-editor-key
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: docker compose up --build --detach --wait --wait-timeout 900
-        env:
-          TZ: Asia/Manila
-      - run: |
-          docker compose exec -T api python -c 'import time; print("ZONE", time.tzname, time.strftime("%H:%M %z"))'
-          R="docker compose run --rm -T --no-deps -v $PWD/evaluation:/app/evaluation:ro -v $PWD/data:/app/data:ro api python -m"
-          cat > evaluation/diag.py <<'P'
-          from evaluation.qdrant_parity import *
-          c, l = load_dataset(split="development"); d = DenseRetriever(c["passages"], MiniLMEncoder()); r = QdrantIndex(d)
-          q = d.encode_query(next(x["question"] for x in l["queries"] if x["id"] == "q10"))
-          a, b = d.search_vector(q, 24), r.search_vector(q, 24)
-          for i, (x, y) in enumerate(zip(a, b), 1):
-              if i > 15: print("DIAG", i, x.source, x.score, "|", y.source, y.score)
-          P
-          $R evaluation.diag
-          $R evaluation.qdrant_parity
-          for s in development held-out; do $R evaluation.retrieval --retriever compare --rerank --split $s > $s.json; python3 - $s.json <<'P'
-          import json,sys
-          s=open(sys.argv[1]).read(); d=json.JSONDecoder(); i=s.index('{')
-          def walk(x,n=''):
-              if isinstance(x,dict):
-                  if 'ranking' in x: print('RANK',sys.argv[1],n,json.dumps({**x['ranking'],**{k:v for k,v in x.items() if 'ms' in k or 'latency' in k}}),'missed',[q['id'] for q in x['queries'] if q['relevant_ids'] and q['recall_at_5']<1]); return
-                  for k,v in x.items(): walk(v,n+'/'+k)
-              elif isinstance(x,list):
-                  for k,v in enumerate(x): walk(v,n+'/'+str(k))
-          walk(d.raw_decode(s[i:])[0])
-          P
-          done
+      - name: Build and start the CPU service
+        run: |
+          docker compose config --quiet
+          POLICY_SAVE_LIBRARY=1 docker compose up --build --wait --wait-timeout 900
+      - name: Check the bundled corpus over HTTP
+        run: |
+          docker compose exec -T api sh -c 'test "$(id -u)" != 0 && test -s .rag-cache/riverglass-dense.json'
+          python3 tests/compose_smoke.py
+          . ./.env.ci; for a in "Bearer nope" "Bearer $POLICY_EDITOR_KEY"; do curl -s -o /dev/null -w 'UPLOAD %{http_code}\n' -H "Authorization: $a" -F 'files=@README.md' http://127.0.0.1:8000/api/library%0A; done
+          docker compose restart api worker; sleep 5; docker compose up --wait --wait-timeout 900
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.11'
+      - name: Install pinned browser test dependencies
+        run: |
+          python -m pip install playwright==1.55.0
+          python -m playwright install --with-deps chromium
+      - name: Exercise the browser workspace
+        run: python tests/browser_smoke.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: workspace-screenshots
+          path: browser-artifacts/*.png
+          if-no-files-found: warn
+      - name: Verify the uploaded library after container replacement
+        run: |
+          POLICY_SAVE_LIBRARY=1 docker compose up --no-deps --force-recreate --wait --wait-timeout 900 api
+          python3 - <<'PYTHON'
+          import json
+          from urllib.request import Request, urlopen
+
+          base = "http://127.0.0.1:8000/api/"
+          with urlopen(base + "library", timeout=10) as response:
+              library = json.load(response)
+          assert library["documents"] == [{"name": "library.txt", "chunks": 1}]
+          payload = {"question": "When does the library open on Sundays?", "revision": library["revision"]}
+          request = Request(base + "ask", json.dumps(payload).encode(), {"Content-Type": "application/json"})
+          with urlopen(request, timeout=180) as response:
+              result = json.load(response)
+          assert result["status"] == "answered"
+          assert result["citations"] == [{"source": "library.txt#L1-C0", "quote": "The library opens at noon on Sundays."}]
+          PYTHON
+      - name: Compare identical MiniLM vectors
+        run: >-
+          docker compose run --rm -T --no-deps
+          -v "$PWD/evaluation:/app/evaluation:ro" -v "$PWD/data:/app/data:ro"
+          api python -m evaluation.qdrant_parity
+      - name: Ingest a read-only text file and recreate the service
+        run: |
+          mkdir -p .rag-cache
+          printf '%s\n' 'The library opens at noon on Sundays.' > .rag-cache/library.txt
+          docker compose run --rm -T -v "$PWD/.rag-cache/library.txt:/library.txt:ro" api python -m policy_copilot.ingest /library.txt
+          POLICY_CORPUS=.rag-cache/local-corpus.json docker compose up --force-recreate --wait --wait-timeout 900
+          python3 tests/compose_smoke.py --local
+      - name: Show service logs on failure
+        if: failure()
+        run: docker compose logs --no-color --tail 100
+      - name: Remove temporary CI containers and volumes
+        if: always()
+        run: docker compose down --volumes
