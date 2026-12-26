@@ -18,6 +18,15 @@ jobs:
       - run: |
           docker compose exec -T api python -c 'import time; print("ZONE", time.tzname, time.strftime("%H:%M %z"))'
           R="docker compose run --rm -T --no-deps -v $PWD/evaluation:/app/evaluation:ro -v $PWD/data:/app/data:ro api python -m"
+          cat > evaluation/diag.py <<'P'
+          from evaluation.qdrant_parity import *
+          c, l = load_dataset(split="development"); d = DenseRetriever(c["passages"], MiniLMEncoder()); r = QdrantIndex(d)
+          q = d.encode_query(next(x["question"] for x in l["queries"] if x["id"] == "q10"))
+          a, b = d.search_vector(q, 24), r.search_vector(q, 24)
+          for i, (x, y) in enumerate(zip(a, b), 1):
+              if i > 15: print("DIAG", i, x.source, x.score, "|", y.source, y.score)
+          P
+          $R evaluation.diag
           $R evaluation.qdrant_parity
           for s in development held-out; do $R evaluation.retrieval --retriever compare --rerank --split $s > $s.json; python3 - $s.json <<'P'
           import json,sys
