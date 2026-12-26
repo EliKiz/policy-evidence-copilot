@@ -55,12 +55,12 @@ the bundled library, and a Redis worker indexes uploads in the background.
 
 | Questions | Complete answers with the right sources | Unanswerable, correctly refused |
 |---|---:|---:|
-| Development | 61 or 62 of 73 | 19 of 20 |
+| Development | 61 or 62 of 73 | 51 of 60 |
 | Held-out | 16 of 16 | 4 of 4 |
 
 Measured on 299 synthetic passages with copies, outdated rules and similar
-products. Rules past their end date are skipped. The main weakness is visible: some
-answers still miss a sentence or add a rule for another product next to the right one. CI blocks changes that
+products. Rules past their end date are skipped. The main weakness is visible: when the
+documents do not answer a question, the model sometimes quotes a rule that is only similar. CI blocks changes that
 make these development results worse. The held-out questions were seen during
 development and while the documents were written, so this is a regression check,
 not an unbiased benchmark or a quality guarantee. [Evaluation](docs/evaluation.md) covers the
