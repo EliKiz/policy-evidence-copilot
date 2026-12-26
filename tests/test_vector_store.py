@@ -38,6 +38,16 @@ class VectorStoreTests(unittest.TestCase):
             {"key": "valid_from", "range": {"lte": "2026-06-01"}},
             {"key": "valid_to", "range": {"gte": "2026-06-01"}}]})
 
+    @patch("policy_copilot.vector_store.today", return_value="2024-12-31")
+    @patch("policy_copilot.vector_store.request")
+    def test_a_rule_is_still_expected_on_its_last_day(self, request, _):
+        encoder = Mock(dimensions=2, identity={"id": "test"})
+        encoder.encode.side_effect = [[[1, 0], [0, 1]]]
+        dense = DenseRetriever([{"id": "last", "text": "first", "valid_to": "2024-12-31"},
+                                {"id": "first", "text": "second", "valid_from": "2024-12-31"}], encoder)
+        request.side_effect = [{"exists": True}, {}, {"points": [{"id": 0, "score": 1.0}, {"id": 1, "score": 0.0}]}]
+        self.assertEqual(len(QdrantIndex(dense).search_vector([1, 0], 5)), 2)
+
     def test_parity_checks_order_and_relevant_candidates_beyond_five(self):
         cases = [{"id": "example", "relevant_ids": ["f"]}]
         scan = [list("abcdef")]

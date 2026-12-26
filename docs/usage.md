@@ -124,6 +124,23 @@ replaces the local corpus. Recreate the API with the same `POLICY_CORPUS`
 setting after updates. Running the first startup command with that variable
 unset selects Riverglass again.
 
+## Leave out rules that are no longer in force
+
+A passage in a corpus JSON file can carry the first and the last day on which it
+applies. Both are optional:
+
+```json
+{"id": "fees#1", "text": "The monthly fee is 6 dollars.", "valid_from": "2025-01-01", "valid_to": "2026-12-31"}
+```
+
+The dates are stored next to the vector, in the Qdrant payload. Each search skips
+passages that are not in force today, so the answer model never sees them. They stay
+in the file. A new day needs no restart. Set `TZ`, for example `TZ=Asia/Manila`, because
+Compose uses UTC by default.
+
+Only a file selected with `POLICY_CORPUS` can carry dates. Uploaded and ingested files
+have none and are always in force.
+
 ## Develop locally
 
 Run the API from your checkout and keep only the answer model in Docker. Its
