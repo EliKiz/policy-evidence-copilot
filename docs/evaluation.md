@@ -5,7 +5,8 @@ bank, with 93 development and 20 held-out questions. The documents are messy on
 purpose:
 
 - 24 verbatim copies of rules in a branch handbook and a call center FAQ
-- 26 outdated rules with different numbers, marked as archived or superseded
+- 26 outdated rules with different numbers, marked as archived or superseded and
+  given an end date, so the search skips them
 - similar rules for similar products, such as savings and deposits
 - meeting notes, template letters and empty pages
 
@@ -17,13 +18,21 @@ runs in CI on CPU.
 
 ## Answers
 
-Results of the [December 25 run](https://github.com/EliKiz/policy-evidence-copilot/actions/runs/51745522010)
-with Qwen3.5-4B in 4-bit quantization (Q4_K_M).
+Development results of [four December 26 runs](https://github.com/EliKiz/policy-evidence-copilot/actions/runs/51895460220)
+and the [held-out run](https://github.com/EliKiz/policy-evidence-copilot/actions/runs/51898684242)
+of the same day, with Qwen3.5-4B in 4-bit quantization (Q4_K_M).
 
 | Split | Complete answers with exact sources | Unanswerable questions refused |
 |---|---:|---:|
-| Development | 55 of 73 | 19 of 20 |
-| Held-out | 15 of 16 | 4 of 4 |
+| Development | 61 or 62 of 73 | 19 of 20 |
+| Held-out | 16 of 16 | 4 of 4 |
+
+Identical runners agree, but another processor can change single answers.
+
+Before the outdated rules had end dates, the results were 55 or 56 of 73 and 15 of 16. Refusals did
+not change. The gain depends on correct dates: the 26 rules got theirs from their own
+"archived" or "superseded" label, and uploaded files have no dates. The table below
+is from before that change.
 
 The model was chosen on the development questions. The held-out questions were run
 only for the chosen one. Evaluation time includes model loading and search on a
@@ -43,10 +52,9 @@ in general.
 
 What remains:
 
-- **Outdated and extra sources.** Thirteen answers miss a source or add a wrong one.
-  Five of them cite an archived rule next to the current one.
-- **Refusals.** Four answerable questions were refused. Two of them lacked a passage
-  in the top five.
+- **Incomplete answers.** Four answers omit a required sentence.
+- **Extra sources and refusals.** Seven or eight more answers cite a source that is not
+  needed, or were refused although the documents hold the answer.
 
 Two questions (`q80`, `q85`) were relabeled as answerable after the first run on
 this corpus, because the documents say that the matter is still open.
@@ -62,18 +70,17 @@ The second command checks that each answer shows every required sentence.
 
 | Held-out questions | Hit@5 | Recall@5 | MRR@5 | Mean latency |
 |---|---:|---:|---:|---:|
-| Lexical | 87.5% | 84.4% | 0.781 | 0.44 ms |
-| MiniLM vectors | 100% | 100% | 0.938 | 12.38 ms |
-| MiniLM vectors + cross-encoder | 100% | 100% | 0.922 | 96.19 ms |
+| Lexical | 87.5% | 84.4% | 0.781 | 0.40 ms |
+| MiniLM vectors | 100% | 100% | 0.969 | 11.54 ms |
+| MiniLM vectors + cross-encoder | 100% | 100% | 0.922 | 102.14 ms |
 
 | Development questions | Hit@5 | Recall@5 | MRR@5 | Mean latency |
 |---|---:|---:|---:|---:|
-| Lexical | 82.2% | 80.1% | 0.633 | 0.47 ms |
-| MiniLM vectors | 93.2% | 91.8% | 0.856 | 12.07 ms |
-| MiniLM vectors + cross-encoder | 95.9% | 95.2% | 0.929 | 85.61 ms |
+| Lexical | 83.6% | 81.5% | 0.678 | 0.38 ms |
+| MiniLM vectors | 93.2% | 91.8% | 0.884 | 11.26 ms |
+| MiniLM vectors + cross-encoder | 100% | 99.3% | 0.964 | 86.42 ms |
 
-From the [same day](https://github.com/EliKiz/policy-evidence-copilot/actions/runs/51733759849),
-with the corrected labels. Hit@5 is the share of questions with a relevant passage
+From the [same day](https://github.com/EliKiz/policy-evidence-copilot/actions/runs/51898352377). Hit@5 is the share of questions with a relevant passage
 in the first five. Recall@5 is the share of all relevant passages found there.
 MRR@5 rewards placing the first one higher. A copy takes up one of the five places.
 
@@ -95,12 +102,12 @@ python -m evaluation.retrieval --retriever compare --rerank --split held-out
 
 Two checks protect quality on every pull request. Both use the development
 questions only, so nobody tunes the system to the held-out ones. The limits record
-the current results. They are not targets.
+the current results, with one answer to spare for processors not measured yet. They are not targets.
 
 | Check | Fails when |
 |---|---|
-| `Retrieval quality` | More than 4 of 73 questions miss a labeled passage in the reranked top five |
-| `Answer quality` | Fewer than 55 of 73 answers are complete with exact sources, more than 5 displayed answers omit a required sentence, more than 1 of 20 unanswerable questions gets an answer, or any output is malformed |
+| `Retrieval quality` | More than 1 of 73 questions misses a labeled passage in the reranked top five |
+| `Answer quality` | Fewer than 60 of 73 answers are complete with exact sources, more than 4 displayed answers omit a required sentence, more than 1 of 20 unanswerable questions gets an answer, or any output is malformed |
 
 A pull request that changes nothing either check measures passes at once. When a
 result improves, tighten its limit in `evaluation/coverage.py` or
