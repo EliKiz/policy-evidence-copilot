@@ -28,7 +28,8 @@ Open <http://127.0.0.1:8000> and try both:
 - *What monthly fee will I pay for international card purchases?*
   is [refused](docs/images/refusal.png), because no document mentions the fee.
 
-You can also upload your own PDF, Markdown or text files. Stop with
+Readers can only ask. To replace the library with your own PDF, Markdown or text files,
+[set an editor key](docs/usage.md#readers-and-editors). Stop with
 `docker compose down`.
 
 ## How it works
@@ -54,12 +55,12 @@ the bundled library, and a Redis worker indexes uploads in the background.
 
 | Questions | Complete answers with the right sources | Unanswerable, correctly refused |
 |---|---:|---:|
-| Development | 55 of 73 | 19 of 20 |
+| Development | 61 or 62 of 73 | 19 of 20 |
 | Held-out | 15 of 16 | 4 of 4 |
 
 Measured on 299 synthetic passages with copies, outdated rules and similar
-products. The main weakness is visible: some answers still add an outdated rule or
-a rule for another product next to the right one. CI blocks changes that
+products. Rules past their end date are skipped. The main weakness is visible: some
+answers still miss a sentence or add a rule for another product next to the right one. CI blocks changes that
 make these development results worse. The held-out questions were seen during
 development and while the documents were written, so this is a regression check,
 not an unbiased benchmark or a quality guarantee. [Evaluation](docs/evaluation.md) covers the

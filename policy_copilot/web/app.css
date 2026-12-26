@@ -48,6 +48,10 @@ h1 { font-size: clamp(36px,4.7vw,68px); line-height: 1.04; letter-spacing: -.072
 h2 { font-size: 21px; font-weight: 710; letter-spacing: -.048em; line-height: 1.15; }
 .library-summary { justify-content: space-between; gap: 8px; margin: 23px 0 14px; font-size: 12px; font-weight: 580; color: var(--muted); }
 .mode-pill { color: #43598b; background: rgba(220,230,255,.72); border: 1px solid rgba(255,255,255,.8); padding: 5px 9px; font-size: 11px; }
+.editor summary { cursor: pointer; font-size: 13px; font-weight: 650; color: var(--blue); border-radius: 6px; }
+.editor summary:focus-visible, .editor input:focus-visible { outline: 3px solid #426ee7; outline-offset: 3px; }
+.editor label { display: block; font-size: 12px; font-weight: 580; color: var(--muted); margin: 12px 2px 5px; }
+.editor input { width: 100%; border: 1px solid #91a7dc; border-radius: 10px; background: rgba(255,255,255,.7); color: var(--ink); font-size: 14px; padding: 8px 10px; margin-bottom: 10px; }
 .dropzone { display: flex; flex-direction: column; align-items: center; justify-content: center; width: 100%; min-height: 164px; border: 1.5px dashed #91a7dc; border-radius: 19px; background: linear-gradient(145deg,rgba(255,255,255,.57),rgba(218,229,255,.43)); color: var(--ink); transition: border-color .18s,background .18s,transform .18s; }
 .dropzone:hover,.dropzone.dragging { border-color: #426be1; background: rgba(232,240,255,.88); }
 .dropzone.dragging { transform: scale(1.015); }

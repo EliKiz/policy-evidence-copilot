@@ -14,7 +14,7 @@ on:
       - 'evaluation/retrieval.py'
       - 'evaluation/metrics.py'
       - 'requirements/**'
-      - 'data/retrieval_v1/**'
+      - 'data/retrieval_v2/**'
 
 permissions:
   contents: read
@@ -23,6 +23,8 @@ jobs:
   compose:
     runs-on: ubuntu-24.04
     timeout-minutes: 35
+    env:
+      POLICY_EDITOR_KEY: throwaway-ci-editor-key
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

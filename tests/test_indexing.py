@@ -239,14 +239,17 @@ class AsyncIndexTests(unittest.TestCase):
         self.redis = FakeRedis()
         self.enterContext(patch.dict(os.environ, POLICY_CORPUS=str(corpus),
                                      POLICY_REDIS_URL="redis://test", POLICY_SAVE_LIBRARY="0",
+                                     POLICY_EDITOR_KEY="test-editor-key-1234",
                                      POLICY_INDEX_TIMEOUT_SECONDS="2"))
         self.enterContext(patch("policy_copilot.api.redis_client", return_value=self.redis))
         self.enterContext(patch("policy_copilot.api.PolicyQA", side_effect=fake_qa))
         self.client = self.enterContext(TestClient(app, base_url="http://localhost",
                                                    raise_server_exceptions=False))
+        self.editor = {"Authorization": "Bearer test-editor-key-1234"}
 
     def upload(self, data=b"The library opens at noon."):
-        return self.client.post("/api/library", files=[("files", ("guide.md", data))])
+        return self.client.post("/api/library", headers=self.editor,
+                                files=[("files", ("guide.md", data))])
 
     def job(self, job):
         return self.client.get("/api/jobs/" + job).json()
@@ -272,7 +275,7 @@ class AsyncIndexTests(unittest.TestCase):
         wait_for(lambda: self.job(job)["status"] == "ready")
         current = self.client.get("/api/library").json()
         self.assertNotIn("job_id", current)
-        self.assertEqual(current, self.job(job)["library"])
+        self.assertEqual(current, {**self.job(job)["library"], "uploads": True})
         self.assertNotEqual(current["revision"], initial["revision"])
         self.assertEqual(self.client.post("/api/ask", json={
             "question": "library?", "revision": initial["revision"]}).status_code, 409)
@@ -308,8 +311,14 @@ class AsyncIndexTests(unittest.TestCase):
             results = list(pool.map(lambda _: self.upload().status_code, range(4)))
         self.assertEqual(sorted(results), [202, 409, 409, 409])
 
+    def test_a_reader_cannot_block_or_queue_an_upload(self):
+        with patch("policy_copilot.api.LocalBoundary.bounded_upload", side_effect=AssertionError):
+            self.assertEqual(self.client.post("/api/library", files=[("files", ("a.txt", b"x"))]).status_code, 403)
+        self.assertEqual(self.redis.queue, [])
+        self.assertEqual(self.upload().status_code, 202)
+
     def test_invalid_upload_does_not_enqueue(self):
-        result = self.client.post("/api/library", files=[("files", ("../bad.txt", b"x"))])
+        result = self.client.post("/api/library", headers=self.editor, files=[("files", ("../bad.txt", b"x"))])
         self.assertEqual(result.status_code, 422)
         self.assertEqual(self.redis.queue, [])
         self.assertEqual(self.client.get("/api/jobs/unknown").status_code, 404)
