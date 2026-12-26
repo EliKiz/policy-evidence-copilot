@@ -229,39 +229,6 @@ function renderAnswer(question, data) {
     citations.append(element("p", "empty-state", "No supporting citations were returned."));
   }
   area.append(citations);
-
-  const evidence = element("section", "evidence-section");
-  evidence.append(element("h3", "", "Retrieval comparison"));
-  const grid = element("div", "rank-grid");
-  const previousRanks = new Map((Array.isArray(data.before) ? data.before : []).map((entry, index) => [entry.source, index + 1]));
-  for (const [key, title] of [["before", "Before re-ranking"], ["after", "After re-ranking"]]) {
-    const column = element("div", "rank-column");
-    column.append(element("h4", "", title));
-    const list = element("ol", "rank-list");
-    list.dataset.testid = key + "-list";
-    const entries = Array.isArray(data[key]) ? data[key] : [];
-    entries.forEach((entry, index) => {
-      const item = element("li", "rank-item");
-      const top = element("div", "rank-top");
-      top.append(element("span", "rank-number", String(index + 1)));
-      top.append(element("span", "rank-source", entry.source));
-      if (key === "after") {
-        const oldRank = previousRanks.get(entry.source);
-        const change = oldRank === undefined ? null : oldRank - (index + 1);
-        const label = change === null ? "New" : change > 0 ? "↑ " + change : change < 0 ? "↓ " + Math.abs(change) : "Same";
-        const movement = element("span", "rank-movement", label);
-        movement.title = change === null ? "Not in the previous list" : change > 0 ? "Moved up " + change : change < 0 ? "Moved down " + Math.abs(change) : "Rank unchanged";
-        top.append(movement);
-      }
-      item.append(top, element("p", "rank-quote", entry.quote));
-      list.append(item);
-    });
-    column.append(list);
-    if (!entries.length) column.append(element("p", "empty-state", "No passages returned."));
-    grid.append(column);
-  }
-  evidence.append(grid);
-  area.append(evidence);
 }
 
 async function askQuestion(event) {
