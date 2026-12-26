@@ -84,7 +84,7 @@ class ServerModel:
                           headers={"Content-Type": "application/json"})
         with tracing.step(STEPS.get(instruction, "model"), as_type="generation", model=self.name) as step:
             try:
-                with urlopen(request, timeout=300) as response:
+                with urlopen(request, timeout=3000) as response:
                     reply = json.load(response)
             except HTTPError as error:
                 if error.code == 400 and b"exceed_context_size" in error.read(2000):
