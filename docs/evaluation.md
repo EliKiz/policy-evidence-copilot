@@ -19,16 +19,17 @@ runs in CI on CPU.
 ## Answers
 
 Development results of [four December 26 runs](https://github.com/EliKiz/policy-evidence-copilot/actions/runs/51895460220)
-with Qwen3.5-4B in 4-bit quantization (Q4_K_M).
+and the [held-out run](https://github.com/EliKiz/policy-evidence-copilot/actions/runs/51898684242)
+of the same day, with Qwen3.5-4B in 4-bit quantization (Q4_K_M).
 
 | Split | Complete answers with exact sources | Unanswerable questions refused |
 |---|---:|---:|
 | Development | 61 or 62 of 73 | 19 of 20 |
-| Held-out | 15 of 16 | 4 of 4 |
+| Held-out | 16 of 16 | 4 of 4 |
 
 Identical runners agree, but another processor can change single answers.
 
-Before the outdated rules had end dates, the result was 55 or 56 of 73. Refusals did
+Before the outdated rules had end dates, the results were 55 or 56 of 73 and 15 of 16. Refusals did
 not change. The gain depends on correct dates: the 26 rules got theirs from their own
 "archived" or "superseded" label, and uploaded files have no dates. The table below
 is from before that change.
