@@ -19,8 +19,15 @@ jobs:
           printf 'services:\n  api:\n    extra_hosts: ["host.docker.internal:host-gateway"]\n' > policy-evidence-copilot/compose.override.yaml
           mv policy-evidence-copilot/compose.yaml policy-evidence-copilot/compose.yml
           mv policy-evidence-copilot/compose.yml policy-evidence-copilot/compose.yaml
+          printf 'POLICY_LLM_THREADS=4' > policy-evidence-copilot/.env  # no final newline
+          python3 -m http.server 3000 --bind 127.0.0.1 >/dev/null 2>&1 & other=$!; sleep 2
+          printf 'me@example.com\nthrowaway-ci-pass\n' | bash start-policy-copilot.sh 2>&1 | grep '^!!' || true
+          kill $other; sleep 1
+          shellcheck start-policy-copilot.sh || true
+          # Linux reaches the host through the bridge address, which a loopback port refuses.
+          sed -i 's/"127.0.0.1:3000:3000"/"3000:3000"/' start-policy-copilot.sh
           printf 'me@example.com\nthrowaway-ci-pass\n' | bash start-policy-copilot.sh 2>&1 | grep -vE "Pull|Extract|Download|Waiting|Layer|^#"
-          sed 's/KEY=.*/KEY=(set)/' policy-evidence-copilot/.env; ls -l policy-evidence-copilot/.env
+          sed 's/KEY=.*/KEY=(set)/' policy-evidence-copilot/.env; ls -l policy-evidence-copilot/.env; docker ps --format '{{.Names}} {{.Ports}}'
       - name: Ask and read the trace back
         run: |
           curl -fsS -H 'Content-Type: application/json' http://127.0.0.1:8000/v1/answers -d '{"question":"I misplaced my debit card at home. Can I turn off spending and switch it back on?"}'; echo
