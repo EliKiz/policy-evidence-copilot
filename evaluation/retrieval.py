@@ -108,8 +108,30 @@ def evaluate_methods(directory, methods, *, cache_path=None, rerank=False, split
             reranked_report["embedding_model"] = retriever.metadata
             reranked_report["reranking_model"] = scorer.identity
             reranked_report["mean_query_latency_ms"] = (fmean(retrieval_times) + fmean(reranking_times)) * 1000
+            reranked_report["evidence_changes_at_5"] = evidence_changes(
+                corpus, report["queries"], reranked_report["queries"]
+            )
             reports["dense_reranked"] = reranked_report
     return reports
+
+
+def evidence_changes(corpus, dense_rows, reranked_rows):
+    """Compare relevant originals in the same queries before and after reranking."""
+    originals = original_ids(corpus)
+    changes = []
+    for before, after in zip(dense_rows, reranked_rows, strict=True):
+        if before["id"] != after["id"]:
+            raise ValueError("Expected matching query IDs")
+        relevant = set(before["relevant_ids"])
+        dense = relevant.intersection(originals[key] for key in before["top_five"])
+        reranked = relevant.intersection(originals[key] for key in after["top_five"])
+        if dense != reranked:
+            changes.append({
+                "id": before["id"],
+                "gained": sorted(reranked - dense),
+                "lost": sorted(dense - reranked),
+            })
+    return changes
 
 
 def timed_rankings(items, rank):

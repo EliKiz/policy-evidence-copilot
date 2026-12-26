@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from evaluation.retrieval import MAX_MISSED, build_report, check_development, evaluate, load_dataset, main
+from evaluation.retrieval import MAX_MISSED, build_report, check_development, evaluate, evidence_changes, load_dataset, main
 
 
 class StubEncoder:
@@ -61,6 +61,20 @@ class RetrievalBenchmarkTests(unittest.TestCase):
         self.assertEqual(dense["embedding_model"], {**StubEncoder.identity, "dimensions": 2})
         self.assertEqual(dense["retriever"], "dense")
 
+    def test_evidence_changes_include_swaps_even_when_recall_is_unchanged(self):
+        corpus = {"passages": [{"id": key} for key in "abc"] + [{"id": "copy", "duplicate_of": "a"}]}
+        before = [
+            {"id": "swap", "relevant_ids": ["a", "b"], "top_five": ["copy", "a", "c"]},
+            {"id": "same", "relevant_ids": ["a"], "top_five": ["a"]},
+            {"id": "unknown", "relevant_ids": [], "top_five": ["b"]},
+        ]
+        after = [dict(row, top_five=ids) for row, ids in zip(before, [["b"], ["copy"], ["a"]])]
+        self.assertEqual(evidence_changes(corpus, before, after), [
+            {"id": "swap", "gained": ["b"], "lost": ["a"]},
+        ])
+        with self.assertRaisesRegex(ValueError, "matching query IDs"):
+            evidence_changes(corpus, before, reversed(after))
+
     def test_rerank_cli_scores_exactly_the_original_dense_candidates(self):
         corpus, _ = load_dataset()
         texts = {passage["id"]: passage["text"] for passage in corpus["passages"]}
@@ -83,6 +97,7 @@ class RetrievalBenchmarkTests(unittest.TestCase):
         comparison = json.loads(output.getvalue())
         self.assertEqual(set(comparison), {"lexical", "dense", "dense_reranked"})
         dense, reranked = comparison["dense"], comparison["dense_reranked"]
+        self.assertIn("evidence_changes_at_5", reranked)
         self.assertEqual(dense["ranking"]["candidate_recall_at_20"], reranked["ranking"]["candidate_recall_at_20"])
         self.assertGreaterEqual(reranked["mean_query_latency_ms"], dense["mean_query_latency_ms"])
         for before, after, call in zip(dense["queries"], reranked["queries"], score.call_args_list, strict=True):
