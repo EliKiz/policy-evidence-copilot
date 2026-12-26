@@ -127,7 +127,7 @@
     {"id": "q123", "question": "How much does it cost to stop a direct debit?", "relevant_ids": []},
     {"id": "q124", "question": "How many standing orders can I have at the same time?", "relevant_ids": []},
     {"id": "q125", "question": "What is the daily limit for ordinary domestic transfers?", "relevant_ids": []},
-    {"id": "q126", "question": "By what time must I send a domestic transfer for it to leave the same day?", "relevant_ids": []},
+    {"id": "q126", "question": "By what time must I submit an ordinary domestic transfer for it to leave the same day?", "relevant_ids": []},
     {"id": "q127", "question": "What does an embassy letter with a stamp cost?", "relevant_ids": []},
     {"id": "q128", "question": "How long can a temporary increase to my debit purchase limit last?", "relevant_ids": []},
     {"id": "q129", "question": "What phone number do I call to report a lost credit card?", "relevant_ids": []},
