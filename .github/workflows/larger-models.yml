@@ -11,7 +11,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {model: probe-qwen4, base: 'unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad', files: 'UD-IQ2_XXS/Qwen4-35B-A3B-UD-IQ2_XXS-00001-of-00002.gguf UD-IQ2_XXS/Qwen4-35B-A3B-UD-IQ2_XXS-00002-of-00002.gguf', shard: 0, of: 1}
+          - {model: qwen4-fenced-iq2xxs, base: 'unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad', files: 'UD-IQ2_XXS/Qwen4-35B-A3B-UD-IQ2_XXS-00001-of-00002.gguf UD-IQ2_XXS/Qwen4-35B-A3B-UD-IQ2_XXS-00002-of-00002.gguf', shard: 0, of: 3}
+          - {model: qwen4-fenced-iq2xxs, base: 'unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad', files: 'UD-IQ2_XXS/Qwen4-35B-A3B-UD-IQ2_XXS-00001-of-00002.gguf UD-IQ2_XXS/Qwen4-35B-A3B-UD-IQ2_XXS-00002-of-00002.gguf', shard: 1, of: 3}
+          - {model: qwen4-fenced-iq2xxs, base: 'unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad', files: 'UD-IQ2_XXS/Qwen4-35B-A3B-UD-IQ2_XXS-00001-of-00002.gguf UD-IQ2_XXS/Qwen4-35B-A3B-UD-IQ2_XXS-00002-of-00002.gguf', shard: 2, of: 3}
+          - {model: qwen4-fenced-iq4xs, base: 'unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad', files: 'UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00002-of-00002.gguf', shard: 0, of: 4}
+          - {model: qwen4-fenced-iq4xs, base: 'unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad', files: 'UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00002-of-00002.gguf', shard: 1, of: 4}
+          - {model: qwen4-fenced-iq4xs, base: 'unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad', files: 'UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00002-of-00002.gguf', shard: 2, of: 4}
+          - {model: qwen4-fenced-iq4xs, base: 'unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad', files: 'UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00002-of-00002.gguf', shard: 3, of: 4}
     runs-on: ubuntu-24.04
     timeout-minutes: 300
     env:
@@ -37,7 +43,23 @@ jobs:
           for i in $(seq 120); do curl -sf http://127.0.0.1:8081/health && break; sleep 5; done
           docker logs llama 2>&1 | tail -15; free -g
           curl -s http://127.0.0.1:8081/v1/chat/completions -d '{"temperature":0,"max_tokens":60,"chat_template_kwargs":{"enable_thinking":false},"reasoning_effort":"none","messages":[{"role":"user","content":"Is ice cold? Reply only YES or NO."}]}' | sed 's/^/SMOKE /'
-      - run: python probe.py
+      - run: python shard.py ${{ matrix.shard }} ${{ matrix.of }}
       - if: always()
         run: |
           docker logs llama 2>&1 | grep -E "eval time|error" | tail -6; free -g
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.model }}--${{ matrix.shard }}
+          path: shard.json
+  merge:
+    needs: shard
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: parts
+      - run: PYTHONPATH=. python3 merge.py

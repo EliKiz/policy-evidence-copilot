@@ -91,6 +91,7 @@ class ServerModel:
                     raise ContextLimitError("The question and evidence exceed the answer model's context window") from None
                 raise
             text = (reply["choices"][0]["message"]["content"] or "").strip()
+            text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text).strip()
             usage = reply.get("usage")
             usage = usage if isinstance(usage, dict) else {}
             step.update(
