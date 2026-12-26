@@ -1,6 +1,7 @@
 """Serve one local policy corpus through a single CPU inference worker."""
 
 from contextlib import asynccontextmanager
+from hmac import compare_digest
 import json
 import logging
 import os
@@ -30,6 +31,24 @@ logger = logging.getLogger("policy.api")
 
 WEB = Path(__file__).parent / "web"
 LOCAL_HOST = re.compile(r"(?:localhost|127\.0\.0\.1|\[::1\])(?::[0-9]{1,5})?", re.I)
+
+
+def editor_key():
+    """Return the key that lets an editor replace the library, or None when nobody may."""
+    key = os.environ.get("POLICY_EDITOR_KEY", "")
+    if key and (len(key) < 16 or not key.isascii() or not key.isprintable() or " " in key):
+        raise ValueError("POLICY_EDITOR_KEY needs at least 16 ASCII characters without spaces")
+    return key or None
+
+
+def refuse_reader(key, headers):
+    """Everyone may read and ask. Return why this request may not change the library, or None."""
+    if key is None:
+        return "Uploads are turned off"
+    scheme, _, given = headers.get("authorization", "").partition(" ")
+    if scheme.lower() != "bearer" or not compare_digest(given.encode(), key.encode()):
+        return "Only an editor can change the library. Check the editor key."
+    return None
 
 
 class LocalBoundary:
@@ -63,6 +82,11 @@ class LocalBoundary:
             await JSONResponse({"detail": "Cross-origin request rejected"}, status_code=403)(scope, receive, send)
             return
         if scope["method"] == "POST" and scope["path"] == "/api/library":
+            # Refuse readers before reading the body or taking the slot that editors share.
+            refusal = refuse_reader(scope.get("state", {}).get("editor_key"), headers)
+            if refusal:
+                await JSONResponse({"detail": refusal}, status_code=403)(scope, receive, send)
+                return
             upload_slot = scope.get("state", {}).get("upload_slot")
             if upload_slot is not None and not upload_slot.acquire(blocking=False):
                 await JSONResponse({"detail": "An upload is already being processed"}, status_code=409)(scope, receive, send)
@@ -140,11 +164,13 @@ class LibraryDescription(BaseModel):
     documents: list[Document]
     revision: str
     demo: bool
+    uploads: bool
     job_id: str | None = None
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    key = editor_key()
     path = Path(os.environ.get("POLICY_CORPUS", CORPUS))
     passages = json.loads(path.read_text(encoding="utf-8"))["passages"]
     if not passages:
@@ -156,7 +182,7 @@ async def lifespan(app: FastAPI):
     jobs = IndexJobs(redis_client(url)) if url else None
     try:
         yield {"qa": qa, "slot": Lock(), "library": library, "jobs": jobs,
-               "upload_slot": Lock() if jobs else None}
+               "upload_slot": Lock() if jobs else None, "editor_key": key}
     finally:
         if jobs is not None:
             await run_in_threadpool(jobs.close)
@@ -215,7 +241,8 @@ def answer(payload: Question, request: Request):
 @app.get("/api/library", response_model=LibraryDescription, response_model_exclude_none=True)
 def get_library(request: Request):
     jobs = request.state.jobs
-    return jobs.describe(request.state.library) if jobs else request.state.library["current"].describe()
+    library = jobs.describe(request.state.library) if jobs else request.state.library["current"].describe()
+    return {**library, "uploads": request.state.editor_key is not None}
 
 
 @app.get("/api/jobs/{job_id}")
@@ -230,6 +257,10 @@ def get_job(job_id: str, request: Request):
 @app.post("/api/library", response_model=LibraryDescription, response_model_exclude_none=True,
           responses={202: {"description": "Indexing queued"}, 409: {"description": "Upload already pending"}})
 async def replace_library(request: Request):
+    # The route decides. The earlier check in LocalBoundary compares paths, and a path can be written in other ways.
+    refusal = refuse_reader(request.state.editor_key, request.headers)
+    if refusal:
+        raise HTTPException(403, refusal)
     jobs = request.state.jobs
     if jobs is None:
         acquire_slot(request)
@@ -266,7 +297,7 @@ async def replace_library(request: Request):
             log_failure(logger, "Unable to index an upload", error)
             raise HTTPException(500, "Unable to index the supplied documents") from error
         request.state.library["current"] = candidate
-        return candidate.describe()
+        return {**candidate.describe(), "uploads": True}
     finally:
         if jobs is None:
             request.state.slot.release()

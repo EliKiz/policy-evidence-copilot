@@ -12,8 +12,8 @@ purpose:
 
 Twenty development and four held-out questions have no answer in the documents.
 Labels name the original passage, and a verbatim copy counts as the original.
-The data is in `data/retrieval_v2`. The demo keeps the 30 passages in
-`data/retrieval_v1`, which are also part of the evaluation set. Everything below
+The data is in `data/retrieval_v2`, which the workspace also opens by default. The
+command line demo keeps the 30 passages in `data/retrieval_v1`, which are also part of the evaluation set. Everything below
 runs in CI on CPU.
 
 ## Answers

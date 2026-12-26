@@ -5,7 +5,10 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from policy_copilot.ingest import ingest
-from policy_copilot.model_answers import CORPUS, NO_ANSWER, PolicyQA
+from policy_copilot.model_answers import NO_ANSWER, PolicyQA
+
+# A small set of files keeps the demo quick.
+DATA = Path(__file__).resolve().parents[1] / "data" / "retrieval_v1"
 
 
 def verify_answer(result, source_file):
@@ -21,8 +24,8 @@ def verify_answer(result, source_file):
 
 
 def run_demo():
-    corpus = json.loads(CORPUS.read_text(encoding="utf-8"))
-    labels = json.loads(CORPUS.with_name("queries.json").read_text(encoding="utf-8"))
+    corpus = json.loads((DATA / "corpus.json").read_text(encoding="utf-8"))
+    labels = json.loads((DATA / "queries.json").read_text(encoding="utf-8"))
     questions = {row["id"]: row for row in labels["queries"]}
     with TemporaryDirectory() as directory:
         root = Path(directory)

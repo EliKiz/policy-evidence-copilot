@@ -1,4 +1,4 @@
-# Only runtime code, dependency lists and the synthetic demo corpus.
+# Only runtime code, dependency lists and the synthetic corpora.
 **
 !policy_copilot/
 policy_copilot/**/__pycache__
@@ -9,3 +9,6 @@ data/**
 data/retrieval_v1/**
 !data/retrieval_v1/corpus.json
 !data/retrieval_v1/queries.json
+!data/retrieval_v2/
+data/retrieval_v2/**
+!data/retrieval_v2/corpus.json
