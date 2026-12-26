@@ -84,6 +84,16 @@ From the [same day](https://github.com/EliKiz/policy-evidence-copilot/actions/ru
 in the first five. Recall@5 is the share of all relevant passages found there.
 MRR@5 rewards placing the first one higher. A copy takes up one of the five places.
 
+To see which questions changed, run the comparison with `--rerank` and read
+`dense_reranked.evidence_changes_at_5`. Each entry lists the relevant passage
+IDs that entered or left the top five for one question. Copies count as their
+originals. A swap appears even when recall stays flat. Reordering the same
+evidence can change MRR without producing an entry.
+
+On the development set, reranking brought a relevant passage into the top
+five for q04, q05 and q72 without dropping any labeled evidence. On the
+held-out set, the evidence stayed the same and MRR fell from 0.938 to 0.922.
+
 ```sh
 python -m evaluation.retrieval --retriever compare --rerank --split held-out
 ```

@@ -236,9 +236,9 @@ class WebTests(unittest.TestCase):
                 self.assertEqual(response.status_code, 403)
                 self.assertNotIn(EDITOR_KEY, response.text)
                 build.assert_not_called()
-        # The router also accepts a path that ends in a line break.
+        # Some Starlette versions also route a path that ends in a line break.
         response = self.client.post("/api/library%0A", files=[("files", ("a.txt", b"A forged rule."))])
-        self.assertEqual(response.status_code, 403)
+        self.assertIn(response.status_code, (403, 404))
         # A refusal comes before the size check, so readers cannot make the server read a body.
         self.assertEqual(self.client.post("/api/library", content=b"x", headers={
             "content-length": "999999999"}).status_code, 403)
@@ -252,7 +252,7 @@ class WebTests(unittest.TestCase):
                 response = client.post("/api/library", headers=headers, files=[("files", ("a.txt", b"x"))])
                 self.assertEqual((response.status_code, response.json()["detail"]), (403, "Uploads are turned off"))
             response = client.post("/api/library%0A", files=[("files", ("a.txt", b"x"))])
-            self.assertEqual(response.status_code, 403)
+            self.assertIn(response.status_code, (403, 404))
 
     def test_a_weak_editor_key_stops_the_start(self):
         for key in ("fifteen-letters", "has spaces in the key", "\u043a\u043b\u044e\u0447" * 5):
