@@ -32,17 +32,6 @@ def screenshot(page, name):
     page.screenshot(path=str(ARTIFACTS / f"{name}.png"), full_page=True)
 
 
-def check_rankings(page, result):
-    for field in ("before", "after"):
-        entries = result[field]
-        assert entries, f"Missing {field} results"
-        items = page.get_by_test_id(f"{field}-list").locator("li")
-        expect(items).to_have_count(len(entries))
-        for index, entry in enumerate(entries):
-            expect(items.nth(index)).to_be_visible()
-            expect(items.nth(index)).to_contain_text(entry["source"])
-
-
 def ask(page, question):
     page.locator("#question").fill(question)
     expect(page.locator("#ask-button")).to_be_enabled()
@@ -118,7 +107,6 @@ def main():
         cited = {citation["source"] for citation in result["citations"]}
         assert cited and cited <= CARD_LOCK, result
         expect(page.get_by_test_id("citations")).to_contain_text(min(cited))
-        check_rankings(page, result)
         check_width(page)
         screenshot(page, "desktop-answer")
         page.set_viewport_size(MOBILE)
@@ -163,7 +151,6 @@ def main():
             for citation in result["citations"]
         ), result
         expect(page.get_by_test_id("citations")).to_contain_text("library.txt#L1-C0")
-        check_rankings(page, result)
         browser.close()
     print("Verified workspace, queued and failed jobs, previous library, and uploaded document citation.")
 

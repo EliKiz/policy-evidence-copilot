@@ -7,7 +7,7 @@ service has no user accounts and is meant for one local machine.
 
 By default the workspace starts with the 299 synthetic Riverglass passages. Select a
 suggested question or enter your own, then ask. The answer includes source
-quotes and the candidate rankings before and after reranking.
+quotes. The API response also lists the candidates before and after reranking.
 
 An [editor](#readers-and-editors) can upload UTF-8 text, Markdown or text-based PDF
 files. Compose queues indexing in a separate worker. You can keep asking
