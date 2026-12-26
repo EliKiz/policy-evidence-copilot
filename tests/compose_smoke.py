@@ -44,12 +44,13 @@ def check(local):
         print("Verified the missing-fee refusal")
 
     result = ask(question)
-    cited = [citation["source"] for citation in result["citations"]]
-    if result["status"] != "answered" or len(cited) != 1 or not sources.issuperset(cited):
-        raise SystemExit(f"Expected an answer from one of {sorted(sources)}")
-    if f"[{cited[0]}]" not in result["answer"] or result["citations"][0]["quote"] != text:
-        raise SystemExit(f"Expected the original source text from {cited[0]}")
-    print(f"Verified cited answer and exact quote from {cited[0]}")
+    if result["status"] != "answered" or not result["citations"]:
+        raise SystemExit(f"Expected an answer from {sorted(sources)}")
+    for citation in result["citations"]:
+        source = citation["source"]
+        if source not in sources or f"[{source}]" not in result["answer"] or citation["quote"] != text:
+            raise SystemExit(f"Expected only the original text of {sorted(sources)}")
+        print(f"Verified cited answer and exact quote from {source}")
 
 
 if __name__ == "__main__":

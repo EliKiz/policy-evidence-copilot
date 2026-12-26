@@ -48,10 +48,11 @@ echo "POLICY_EDITOR_KEY=$(openssl rand -hex 16)" >> .env
 docker compose up --build --wait --wait-timeout 900
 ```
 
-The page then shows "Edit the library", which asks for the key. The browser forgets it
+Without Docker, export the variable before you start the API. The page then shows "Edit the library", which asks for the key. The browser forgets it
 when the page is reloaded. In the API, send it with `POST /api/library`:
 
 ```sh
+. ./.env
 curl -H "Authorization: Bearer $POLICY_EDITOR_KEY" -F files=@policy.txt http://127.0.0.1:8000/api/library
 ```
 
@@ -244,8 +245,8 @@ curl -H 'Content-Type: application/json' http://127.0.0.1:8000/v1/answers \
 ```
 
 - The first question should return `answered` with an `answer` and a
-  `citations` array containing the source ID `riverglass/card/v1#2` and
-  a verbatim `quote`.
+  `citations` array containing a verbatim `quote` from `riverglass/card/v1#2` or its
+  copy `riverglass/call-center-faq/v1#5`.
 - The fee is missing. Expect `abstained` or `rejected`, a `reason`, an
   insufficient-evidence message and no citations. An `unverified` response
   means the model output could not be validated. All are HTTP 200 results.

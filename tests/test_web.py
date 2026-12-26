@@ -236,6 +236,9 @@ class WebTests(unittest.TestCase):
                 self.assertEqual(response.status_code, 403)
                 self.assertNotIn(EDITOR_KEY, response.text)
                 build.assert_not_called()
+        # The router also accepts a path that ends in a line break.
+        response = self.client.post("/api/library%0A", files=[("files", ("a.txt", b"A forged rule."))])
+        self.assertEqual(response.status_code, 403)
         # A refusal comes before the size check, so readers cannot make the server read a body.
         self.assertEqual(self.client.post("/api/library", content=b"x", headers={
             "content-length": "999999999"}).status_code, 403)
@@ -248,13 +251,25 @@ class WebTests(unittest.TestCase):
             for headers in ({}, EDITOR, {"Authorization": "Bearer "}, {"Authorization": "Bearer None"}):
                 response = client.post("/api/library", headers=headers, files=[("files", ("a.txt", b"x"))])
                 self.assertEqual((response.status_code, response.json()["detail"]), (403, "Uploads are turned off"))
+            response = client.post("/api/library%0A", files=[("files", ("a.txt", b"x"))])
+            self.assertEqual(response.status_code, 403)
 
     def test_a_weak_editor_key_stops_the_start(self):
-        for key in ("short", "has spaces in the key", "\u043a\u043b\u044e\u0447" * 5):
+        for key in ("fifteen-letters", "has spaces in the key", "\u043a\u043b\u044e\u0447" * 5):
             with self.subTest(key=key), patch.dict(os.environ, POLICY_EDITOR_KEY=key), \
                     self.assertRaisesRegex(ValueError, "POLICY_EDITOR_KEY") as caught, TestClient(app):
                 pass
             self.assertNotIn(key, str(caught.exception))
+
+    def test_compose_starts_with_the_full_library_and_passes_the_key(self):
+        from policy_copilot.model_answers import CORPUS
+        root = Path(__file__).resolve().parents[1]
+        name = CORPUS.relative_to(root).as_posix()
+        self.assertEqual(name, "data/retrieval_v2/corpus.json")
+        compose = (root / "compose.yaml").read_text(encoding="utf-8")
+        self.assertIn("${POLICY_CORPUS:-" + name + "}", compose)
+        self.assertIn("POLICY_EDITOR_KEY: ${POLICY_EDITOR_KEY:-}", compose)
+        self.assertIn("!" + name, (root / ".dockerignore").read_text(encoding="utf-8").splitlines())
 
     def test_host_origin_and_browser_fetch_protection(self):
         for headers in ({"host": "attacker.example"}, {"origin": "https://evil.example"},

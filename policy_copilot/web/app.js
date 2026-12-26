@@ -322,9 +322,15 @@ async function askQuestion(event) {
 
 async function uploadFiles(fileList) {
   const key = $("editor-key").value;
-  if (state.uploading || state.jobId || !state.revision || !key) return;
+  if (state.uploading || state.jobId || !state.revision) return;
   const files = Array.from(fileList || []);
   if (!files.length) return;
+  // A header can carry only these characters.
+  if (!/^[\x21-\x7e]+$/.test(key)) {
+    showLibraryError(key ? "Check the editor key. It has only Latin letters, digits and signs." : "Enter the editor key first.");
+    $("file-input").value = "";
+    return;
+  }
   showLibraryError("");
   if (files.length > 10 || files.some((file) => !/\.(pdf|md|txt)$/i.test(file.name) || !file.size || file.size > 5 * 1024 * 1024)) {
     showLibraryError("Choose up to 10 nonempty PDF, MD or TXT files, each at most 5 MiB.");

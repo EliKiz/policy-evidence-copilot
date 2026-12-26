@@ -115,9 +115,9 @@ def main():
 
         result = ask(page, question)
         assert result["status"] == "answered", result
-        cited, = [citation["source"] for citation in result["citations"]]
-        assert cited in CARD_LOCK, result
-        expect(page.get_by_test_id("citations")).to_contain_text(cited)
+        cited = {citation["source"] for citation in result["citations"]}
+        assert cited and cited <= CARD_LOCK, result
+        expect(page.get_by_test_id("citations")).to_contain_text(min(cited))
         check_rankings(page, result)
         check_width(page)
         screenshot(page, "desktop-answer")

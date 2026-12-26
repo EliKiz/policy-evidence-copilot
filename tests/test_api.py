@@ -130,11 +130,12 @@ class ModelAPITests(unittest.TestCase):
             result = ask("q04")
             source, = cases["q04"]["relevant_ids"]
             self.assertEqual(result["status"], "answered")
-            citation, = result["citations"]
-            # A verbatim copy counts as the original.
-            self.assertEqual(original_ids(corpus)[citation["source"]], source)
-            self.assertIn(f"[{citation['source']}]", result["answer"])
-            self.assertEqual(citation["quote"], passages[source])
+            self.assertTrue(result["citations"])
+            for citation in result["citations"]:
+                # A verbatim copy counts as the original.
+                self.assertEqual(original_ids(corpus)[citation["source"]], source)
+                self.assertIn(f"[{citation['source']}]", result["answer"])
+                self.assertEqual(citation["quote"], passages[source])
             refusal = ask("q17")
             self.assertIn(refusal["status"], ("abstained", "rejected"))
             self.assertEqual(refusal["answer"], NO_ANSWER)

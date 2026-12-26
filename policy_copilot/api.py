@@ -82,7 +82,7 @@ class LocalBoundary:
             await JSONResponse({"detail": "Cross-origin request rejected"}, status_code=403)(scope, receive, send)
             return
         if scope["method"] == "POST" and scope["path"] == "/api/library":
-            # Decide before reading the body or taking the slot that editors share.
+            # Refuse readers before reading the body or taking the slot that editors share.
             refusal = refuse_reader(scope.get("state", {}).get("editor_key"), headers)
             if refusal:
                 await JSONResponse({"detail": refusal}, status_code=403)(scope, receive, send)
@@ -257,6 +257,10 @@ def get_job(job_id: str, request: Request):
 @app.post("/api/library", response_model=LibraryDescription, response_model_exclude_none=True,
           responses={202: {"description": "Indexing queued"}, 409: {"description": "Upload already pending"}})
 async def replace_library(request: Request):
+    # The route decides. The earlier check in LocalBoundary compares paths, and a path can be written in other ways.
+    refusal = refuse_reader(request.state.editor_key, request.headers)
+    if refusal:
+        raise HTTPException(403, refusal)
     jobs = request.state.jobs
     if jobs is None:
         acquire_slot(request)
