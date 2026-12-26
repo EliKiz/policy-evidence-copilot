@@ -195,7 +195,7 @@ class CitedAnswerTests(unittest.TestCase):
 
     def test_cli_selects_the_expected_questions_without_loading_models(self):
         for args, split, count, prefix in [
-            ([], "development", 93, "q"), (["--split", "held-out"], "held-out", 20, "h"),
+            ([], "development", 133, "q"), (["--split", "held-out"], "held-out", 20, "h"),
         ]:
             with self.subTest(split=split), patch("evaluation.answers.PolicyQA") as qa, patch("builtins.print") as output:
                 qa.return_value.answer.return_value = {"status": "abstained", "citations": []}
