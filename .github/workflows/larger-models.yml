@@ -5,21 +5,70 @@ on:
 permissions:
   contents: read
 jobs:
-  list:
+  shard:
+    name: ${{ matrix.model }}--${{ matrix.shard }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {model: qwen3.5-9b-q4km, base: 'unsloth/Qwen3.5-9B-GGUF/resolve/3885219b6810b007914f3a7950a8d1b469d598a5', files: 'Qwen3.5-9B-Q4_K_M.gguf', shard: 0, of: 3}
+          - {model: qwen3.5-9b-q4km, base: 'unsloth/Qwen3.5-9B-GGUF/resolve/3885219b6810b007914f3a7950a8d1b469d598a5', files: 'Qwen3.5-9B-Q4_K_M.gguf', shard: 1, of: 3}
+          - {model: qwen3.5-9b-q4km, base: 'unsloth/Qwen3.5-9B-GGUF/resolve/3885219b6810b007914f3a7950a8d1b469d598a5', files: 'Qwen3.5-9B-Q4_K_M.gguf', shard: 2, of: 3}
+          - {model: qwen4-35b-a3b-iq2xxs, base: 'unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad', files: 'UD-IQ2_XXS/Qwen4-35B-A3B-UD-IQ2_XXS-00001-of-00002.gguf UD-IQ2_XXS/Qwen4-35B-A3B-UD-IQ2_XXS-00002-of-00002.gguf', shard: 0, of: 3}
+          - {model: qwen4-35b-a3b-iq2xxs, base: 'unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad', files: 'UD-IQ2_XXS/Qwen4-35B-A3B-UD-IQ2_XXS-00001-of-00002.gguf UD-IQ2_XXS/Qwen4-35B-A3B-UD-IQ2_XXS-00002-of-00002.gguf', shard: 1, of: 3}
+          - {model: qwen4-35b-a3b-iq2xxs, base: 'unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad', files: 'UD-IQ2_XXS/Qwen4-35B-A3B-UD-IQ2_XXS-00001-of-00002.gguf UD-IQ2_XXS/Qwen4-35B-A3B-UD-IQ2_XXS-00002-of-00002.gguf', shard: 2, of: 3}
+          - {model: muse-1.5-30b-q2kxl, base: 'unsloth/Muse-Glimmer-1.5-30B-GGUF/resolve/3fd47b689ebdc2e160b537717cae869a85e1811a', files: 'Muse-Glimmer-1.5-30B-UD-Q2_K_XL.gguf', shard: 0, of: 5}
+          - {model: muse-1.5-30b-q2kxl, base: 'unsloth/Muse-Glimmer-1.5-30B-GGUF/resolve/3fd47b689ebdc2e160b537717cae869a85e1811a', files: 'Muse-Glimmer-1.5-30B-UD-Q2_K_XL.gguf', shard: 1, of: 5}
+          - {model: muse-1.5-30b-q2kxl, base: 'unsloth/Muse-Glimmer-1.5-30B-GGUF/resolve/3fd47b689ebdc2e160b537717cae869a85e1811a', files: 'Muse-Glimmer-1.5-30B-UD-Q2_K_XL.gguf', shard: 2, of: 5}
+          - {model: muse-1.5-30b-q2kxl, base: 'unsloth/Muse-Glimmer-1.5-30B-GGUF/resolve/3fd47b689ebdc2e160b537717cae869a85e1811a', files: 'Muse-Glimmer-1.5-30B-UD-Q2_K_XL.gguf', shard: 3, of: 5}
+          - {model: muse-1.5-30b-q2kxl, base: 'unsloth/Muse-Glimmer-1.5-30B-GGUF/resolve/3fd47b689ebdc2e160b537717cae869a85e1811a', files: 'Muse-Glimmer-1.5-30B-UD-Q2_K_XL.gguf', shard: 4, of: 5}
+          - {model: qwen3.8-27b-q2kxl, base: 'unsloth/Qwen3.8-27B-GGUF/resolve/4af51b3542f775b0a8e4b310bfb3f17e01c306c9', files: 'Qwen3.8-27B-UD-Q2_K_XL.gguf', shard: 0, of: 5}
+          - {model: qwen3.8-27b-q2kxl, base: 'unsloth/Qwen3.8-27B-GGUF/resolve/4af51b3542f775b0a8e4b310bfb3f17e01c306c9', files: 'Qwen3.8-27B-UD-Q2_K_XL.gguf', shard: 1, of: 5}
+          - {model: qwen3.8-27b-q2kxl, base: 'unsloth/Qwen3.8-27B-GGUF/resolve/4af51b3542f775b0a8e4b310bfb3f17e01c306c9', files: 'Qwen3.8-27B-UD-Q2_K_XL.gguf', shard: 2, of: 5}
+          - {model: qwen3.8-27b-q2kxl, base: 'unsloth/Qwen3.8-27B-GGUF/resolve/4af51b3542f775b0a8e4b310bfb3f17e01c306c9', files: 'Qwen3.8-27B-UD-Q2_K_XL.gguf', shard: 3, of: 5}
+          - {model: qwen3.8-27b-q2kxl, base: 'unsloth/Qwen3.8-27B-GGUF/resolve/4af51b3542f775b0a8e4b310bfb3f17e01c306c9', files: 'Qwen3.8-27B-UD-Q2_K_XL.gguf', shard: 4, of: 5}
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 300
+    env:
+      OMP_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+      POLICY_LLM_URL: http://127.0.0.1:8081
+      POLICY_LLM_MODEL: ${{ matrix.model }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.11'
       - run: |
-          free -g; df -h / /mnt; nproc
-          python3 - <<'P'
-          import json,re,collections
-          from urllib.request import urlopen
-          for r in ["unsloth/DeepSeek-V4.1-Flash-1214-GGUF","unsloth/DeepSeek-V4.1-Flash-1017-GGUF","unsloth/Muse-Glimmer-1.5-30B-GGUF","unsloth/Qwen4-35B-A3B-GGUF","unsloth/Qwen3.8-Flash-Next-GGUF","unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF","AtomicChat/NemoChonk-Nano-95B-A7B-GGUF","unsloth/Qwen3.5-9B-GGUF","unsloth/Qwen3.8-27B-GGUF"]:
-              try:
-                  info=json.load(urlopen(f"https://huggingface.co/api/models/{r}"))
-                  card=info.get("cardData") or {}
-                  print("REPO",r,info["sha"],card.get("license"),card.get("license_name"),(info.get("gguf") or {}).get("total"),(info.get("gguf") or {}).get("context_length"))
-                  for f in json.load(urlopen(f"https://huggingface.co/api/models/{r}/tree/main?recursive=true")):
-                      if f["path"].endswith(".gguf"): print("FILE",r.split("/")[1],f["path"],round(f["size"]/1e9,2))
-              except Exception as e: print("REPO",r,"ERR",e)
-          P
+          python -m pip install -q --index-url https://download.pytorch.org/whl/cpu torch==2.10.0
+          python -m pip install -q -r requirements/embeddings.txt -r requirements/api.txt
+      - run: |
+          mkdir -p "$RUNNER_TEMP/m"; cd "$RUNNER_TEMP/m"
+          first=
+          for f in ${{ matrix.files }}; do curl -fsSL --retry 3 -o "$(basename $f)" "https://huggingface.co/${{ matrix.base }}/$f"; first=${first:-$(basename $f)}; done; ls -l
+          docker run -d --name llama -p 127.0.0.1:8081:8080 -v "$PWD:/models" ghcr.io/ggml-org/llama.cpp:server@sha256:0bdbfe8a95b3dfb83830697b688eaf14dbd2ca890eab3eb88626d7d42e28d1e9 --model /models/$first --host 0.0.0.0 --port 8080 --ctx-size 16384 --parallel 1 --threads 4 --reasoning-budget 0
+          for i in $(seq 120); do curl -sf http://127.0.0.1:8081/health && break; sleep 5; done
+          docker logs llama 2>&1 | tail -15; free -g
+          curl -s http://127.0.0.1:8081/v1/chat/completions -d '{"temperature":0,"max_tokens":60,"chat_template_kwargs":{"enable_thinking":false},"reasoning_effort":"none","messages":[{"role":"user","content":"Is ice cold? Reply only YES or NO."}]}' | sed 's/^/SMOKE /'
+      - run: python shard.py ${{ matrix.shard }} ${{ matrix.of }}
+      - if: always()
+        run: |
+          docker logs llama 2>&1 | grep -E "eval time|error" | tail -6; free -g
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.model }}--${{ matrix.shard }}
+          path: shard.json
+  merge:
+    needs: shard
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: parts
+      - run: PYTHONPATH=. python3 merge.py
