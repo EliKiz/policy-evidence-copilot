@@ -1,9 +1,13 @@
+from datetime import date
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock, patch
 
 from policy_copilot.dense_retrieval import DenseRetriever
 from policy_copilot.lexical import Retriever
-from policy_copilot.validity import validity
+from policy_copilot.validity import today, validity
+from policy_copilot.web_library import restore_passages, save_snapshot
 
 PASSAGES = [
     {"id": "old", "text": "The fee is 4 dollars.", "valid_to": "2024-12-31"},
@@ -28,10 +32,22 @@ class ValidityTests(unittest.TestCase):
                     self.assertEqual({hit.source for hit in search.search("fee", k=9)}, {dated, "undated"})
 
     def test_rejects_unclear_dates(self):
-        for dates in ({"valid_to": "31.12.2024"}, {"valid_to": "20241231"}, {"valid_from": None},
+        for dates in ({"valid_to": "31.12.2024"}, {"valid_to": "20241231"}, {"valid_to": "2024-13-01"}, {"valid_from": None},
                       {"valid_from": "2025-01-01", "valid_to": "2024-12-31"}):
-            with self.subTest(dates=dates), self.assertRaises(ValueError):
-                validity({"id": "a", "text": "b", **dates})
+            with self.subTest(dates=dates), self.assertRaisesRegex(ValueError, "fees#1"):
+                validity({"id": "fees#1", "text": "b", **dates})
+
+    def test_today_follows_the_calendar(self):
+        with patch("policy_copilot.validity.date") as calendar:
+            for day in ("2026-12-31", "2027-01-01"):
+                calendar.today.return_value = date.fromisoformat(day)
+                self.assertEqual(today(), day)
+
+    def test_a_saved_library_keeps_its_dates(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "library.json"
+            save_snapshot(path, PASSAGES)
+            self.assertEqual(restore_passages(path), PASSAGES)
 
 
 if __name__ == "__main__":

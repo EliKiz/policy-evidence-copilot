@@ -10,7 +10,11 @@ def validity(passage):
     start, end = passage.get("valid_from", FIRST), passage.get("valid_to", LAST)
     for day in (start, end):
         # ISO dates in this one form can be compared as text.
-        if not isinstance(day, str) or date.fromisoformat(day).isoformat() != day:
+        try:
+            valid = date.fromisoformat(day).isoformat() == day
+        except (TypeError, ValueError):
+            valid = False
+        if not valid:
             raise ValueError(f"Use YYYY-MM-DD validity dates for {passage['id']}")
     if start > end:
         raise ValueError(f"The validity of {passage['id']} ends before it starts")
