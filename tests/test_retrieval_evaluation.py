@@ -161,8 +161,8 @@ class RetrievalBenchmarkTests(unittest.TestCase):
     def test_documented_lexical_snapshot(self):
         result = evaluate()
         self.assertEqual(result["dataset_version"], "riverglass-retrieval-v2")
-        self.assertAlmostEqual(result["ranking"]["hit_at_5"], 60 / 73)
-        self.assertAlmostEqual(result["ranking"]["recall_at_5"], 58.5 / 73)
+        self.assertAlmostEqual(result["ranking"]["hit_at_5"], 61 / 73)
+        self.assertAlmostEqual(result["ranking"]["recall_at_5"], 59.5 / 73)
         self.assertAlmostEqual(result["ranking"]["candidate_recall_at_20"], 70 / 73)
         closed_account = next(query for query in result["queries"] if query["id"] == "q12")
         self.assertEqual(closed_account["hit_at_5"], 0.0)

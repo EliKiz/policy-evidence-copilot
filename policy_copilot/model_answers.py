@@ -15,7 +15,7 @@ from policy_copilot.personal_data import find_personal_data
 from policy_copilot.reranking import MiniLMReranker, rerank_hits
 
 
-CORPUS = Path(__file__).resolve().parents[1] / "data" / "retrieval_v1" / "corpus.json"
+CORPUS = Path(__file__).resolve().parents[1] / "data" / "retrieval_v2" / "corpus.json"
 MODEL_ID = "unsloth/Qwen3.5-4B-GGUF"
 MODEL_FILE = "Qwen3.5-4B-Q4_K_M.gguf"
 REVISION = "e87f176479d0855a907a41277aca2f8ee7a09523"  # compose.yaml downloads this revision
@@ -84,14 +84,13 @@ class ServerModel:
                           headers={"Content-Type": "application/json"})
         with tracing.step(STEPS.get(instruction, "model"), as_type="generation", model=self.name) as step:
             try:
-                with urlopen(request, timeout=3000) as response:
+                with urlopen(request, timeout=300) as response:
                     reply = json.load(response)
             except HTTPError as error:
                 if error.code == 400 and b"exceed_context_size" in error.read(2000):
                     raise ContextLimitError("The question and evidence exceed the answer model's context window") from None
                 raise
             text = (reply["choices"][0]["message"]["content"] or "").strip()
-            text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text).strip()
             usage = reply.get("usage")
             usage = usage if isinstance(usage, dict) else {}
             step.update(

@@ -7,7 +7,7 @@ from urllib.request import Request, urlopen
 
 
 URL = "http://127.0.0.1:8000"
-DATA = Path(__file__).resolve().parents[1] / "data" / "retrieval_v1"
+DATA = Path(__file__).resolve().parents[1] / "data" / "retrieval_v2"
 
 
 def ask(question):
@@ -27,26 +27,30 @@ def check(local):
 
     if local:
         question = "When does the library open on Sundays?"
-        source = "library.txt#L1-C0"
+        sources = {"library.txt#L1-C0"}
         text = "The library opens at noon on Sundays."
     else:
         labels = json.loads((DATA / "queries.json").read_text(encoding="utf-8"))
         cases = {row["id"]: row for row in labels["queries"]}
         question = cases["q04"]["question"]
-        source, = cases["q04"]["relevant_ids"]
+        original, = cases["q04"]["relevant_ids"]
         corpus = json.loads((DATA / "corpus.json").read_text(encoding="utf-8"))
-        text = next(row["text"] for row in corpus["passages"] if row["id"] == source)
+        text = next(row["text"] for row in corpus["passages"] if row["id"] == original)
+        # A verbatim copy counts as the original.
+        sources = {row["id"] for row in corpus["passages"] if row["text"] == text}
         refusal = ask(cases["q17"]["question"])
         if refusal["status"] not in {"abstained", "rejected"} or refusal["citations"]:
             raise SystemExit("Expected a refusal without citations for the missing fee")
         print("Verified the missing-fee refusal")
 
     result = ask(question)
-    if result["status"] != "answered" or f"[{source}]" not in result["answer"]:
-        raise SystemExit(f"Expected a cited answer from {source}")
-    if result["citations"] != [{"source": source, "quote": text}]:
-        raise SystemExit(f"Expected the original source text from {source}")
-    print(f"Verified cited answer and exact quote from {source}")
+    if result["status"] != "answered" or not result["citations"]:
+        raise SystemExit(f"Expected an answer from {sorted(sources)}")
+    for citation in result["citations"]:
+        source = citation["source"]
+        if source not in sources or f"[{source}]" not in result["answer"] or citation["quote"] != text:
+            raise SystemExit(f"Expected only the original text of {sorted(sources)}")
+        print(f"Verified cited answer and exact quote from {source}")
 
 
 if __name__ == "__main__":

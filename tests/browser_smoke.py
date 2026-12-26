@@ -1,6 +1,7 @@
 """Exercise the actual local workspace with synthetic data in Chromium."""
 
 import json
+import os
 from pathlib import Path
 import subprocess
 import time
@@ -14,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 ARTIFACTS = ROOT / "browser-artifacts"
 DESKTOP = {"width": 1440, "height": 900}
 MOBILE = {"width": 390, "height": 844}
+CARD_LOCK = {"riverglass/card/v1#2", "riverglass/call-center-faq/v1#5"}  # A rule and its verbatim copy.
 LIBRARY_TEXT = "The library opens at noon on Sundays."
 
 
@@ -95,7 +97,7 @@ def compose(*args):
 
 def main():
     ARTIFACTS.mkdir(exist_ok=True)
-    queries = json.loads((ROOT / "data/retrieval_v1/queries.json").read_text())
+    queries = json.loads((ROOT / "data/retrieval_v2/queries.json").read_text())
     question = next(row["question"] for row in queries["queries"] if row["id"] == "q04")
 
     with sync_playwright() as playwright:
@@ -113,8 +115,9 @@ def main():
 
         result = ask(page, question)
         assert result["status"] == "answered", result
-        assert any(citation["source"] == "riverglass/card/v1#2" for citation in result["citations"]), result
-        expect(page.get_by_test_id("citations")).to_contain_text("riverglass/card/v1#2")
+        cited = {citation["source"] for citation in result["citations"]}
+        assert cited and cited <= CARD_LOCK, result
+        expect(page.get_by_test_id("citations")).to_contain_text(min(cited))
         check_rankings(page, result)
         check_width(page)
         screenshot(page, "desktop-answer")
@@ -125,6 +128,11 @@ def main():
 
         # Hold the worker to make the queued state and old-library availability deterministic.
         previous = library()
+        expect(page.locator("#dropzone")).to_be_hidden()
+        page.locator("#editor summary").click()
+        expect(page.locator("#dropzone")).to_be_disabled()
+        page.locator("#editor-key").fill(os.environ["POLICY_EDITOR_KEY"])
+        screenshot(page, "desktop-editor")
         compose("stop", "worker")
         try:
             job_id = upload(page, "invalid.txt", b"\xff\xfe\x00")
@@ -134,7 +142,7 @@ def main():
             assert pending_library["job_id"] == job_id, pending_library
             result = ask(page, question)
             assert result["status"] == "answered", result
-            assert any(c["source"] == "riverglass/card/v1#2" for c in result["citations"]), result
+            assert any(c["source"] in CARD_LOCK for c in result["citations"]), result
         finally:
             compose("start", "worker")
         wait_for_job(job_id, "failed")

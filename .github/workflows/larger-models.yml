@@ -11,16 +11,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {model: qwen4b-iq2xxs, base: 'unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad', files: 'UD-IQ2_XXS/Qwen4-35B-A3B-UD-IQ2_XXS-00001-of-00002.gguf UD-IQ2_XXS/Qwen4-35B-A3B-UD-IQ2_XXS-00002-of-00002.gguf', shard: 0, of: 3}
-          - {model: qwen4b-iq2xxs, base: 'unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad', files: 'UD-IQ2_XXS/Qwen4-35B-A3B-UD-IQ2_XXS-00001-of-00002.gguf UD-IQ2_XXS/Qwen4-35B-A3B-UD-IQ2_XXS-00002-of-00002.gguf', shard: 1, of: 3}
-          - {model: qwen4b-iq2xxs, base: 'unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad', files: 'UD-IQ2_XXS/Qwen4-35B-A3B-UD-IQ2_XXS-00001-of-00002.gguf UD-IQ2_XXS/Qwen4-35B-A3B-UD-IQ2_XXS-00002-of-00002.gguf', shard: 2, of: 3}
-          - {model: qwen4b-q2kxl, base: 'unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad', files: 'UD-Q2_K_XL/Qwen4-35B-A3B-UD-Q2_K_XL-00001-of-00002.gguf UD-Q2_K_XL/Qwen4-35B-A3B-UD-Q2_K_XL-00002-of-00002.gguf', shard: 0, of: 3}
-          - {model: qwen4b-q2kxl, base: 'unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad', files: 'UD-Q2_K_XL/Qwen4-35B-A3B-UD-Q2_K_XL-00001-of-00002.gguf UD-Q2_K_XL/Qwen4-35B-A3B-UD-Q2_K_XL-00002-of-00002.gguf', shard: 1, of: 3}
-          - {model: qwen4b-q2kxl, base: 'unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad', files: 'UD-Q2_K_XL/Qwen4-35B-A3B-UD-Q2_K_XL-00001-of-00002.gguf UD-Q2_K_XL/Qwen4-35B-A3B-UD-Q2_K_XL-00002-of-00002.gguf', shard: 2, of: 3}
-          - {model: qwen4b-q4kxl, base: 'unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad', files: 'UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf', shard: 0, of: 4}
-          - {model: qwen4b-q4kxl, base: 'unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad', files: 'UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf', shard: 1, of: 4}
-          - {model: qwen4b-q4kxl, base: 'unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad', files: 'UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf', shard: 2, of: 4}
-          - {model: qwen4b-q4kxl, base: 'unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad', files: 'UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf', shard: 3, of: 4}
+          - {model: qwen3.8-27b-q2kxl, base: 'unsloth/Qwen3.8-27B-GGUF/resolve/4af51b3542f775b0a8e4b310bfb3f17e01c306c9', files: 'Qwen3.8-27B-UD-Q2_K_XL.gguf', shard: 0, of: 5}
+          - {model: qwen3.8-27b-q2kxl, base: 'unsloth/Qwen3.8-27B-GGUF/resolve/4af51b3542f775b0a8e4b310bfb3f17e01c306c9', files: 'Qwen3.8-27B-UD-Q2_K_XL.gguf', shard: 1, of: 5}
+          - {model: qwen3.8-27b-q2kxl, base: 'unsloth/Qwen3.8-27B-GGUF/resolve/4af51b3542f775b0a8e4b310bfb3f17e01c306c9', files: 'Qwen3.8-27B-UD-Q2_K_XL.gguf', shard: 2, of: 5}
+          - {model: qwen3.8-27b-q2kxl, base: 'unsloth/Qwen3.8-27B-GGUF/resolve/4af51b3542f775b0a8e4b310bfb3f17e01c306c9', files: 'Qwen3.8-27B-UD-Q2_K_XL.gguf', shard: 3, of: 5}
+          - {model: qwen3.8-27b-q2kxl, base: 'unsloth/Qwen3.8-27B-GGUF/resolve/4af51b3542f775b0a8e4b310bfb3f17e01c306c9', files: 'Qwen3.8-27B-UD-Q2_K_XL.gguf', shard: 4, of: 5}
     runs-on: ubuntu-24.04
     timeout-minutes: 300
     env:

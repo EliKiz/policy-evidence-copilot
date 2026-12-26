@@ -5,6 +5,8 @@ from dataclasses import dataclass
 import math
 import re
 
+from policy_copilot.validity import today, validity
+
 
 def tokens(text):
     return re.findall(r"[a-z0-9]+", text.lower())
@@ -23,6 +25,7 @@ class Retriever:
         if len(ids) != len(set(ids)):
             raise ValueError("Duplicate source IDs")
         self.documents = documents
+        self.validity = [validity(d) for d in documents]
         self.terms = [Counter(tokens(d["text"])) for d in documents]
         frequency = Counter(t for c in self.terms for t in c)
         self.idf = {t: math.log(1 + len(documents) / (1 + n)) for t, n in frequency.items()}
@@ -31,8 +34,10 @@ class Retriever:
         if k < 1:
             raise ValueError("k must be positive")
         query = set(tokens(question))
-        scored = []
-        for d, counts in zip(self.documents, self.terms):
+        scored, day = [], today()
+        for d, counts, (start, end) in zip(self.documents, self.terms, self.validity):
+            if not start <= day <= end:
+                continue
             overlap = query & counts.keys()
             score = sum(self.idf[t] * counts[t] / (counts[t] + 1) for t in overlap)
             if score:

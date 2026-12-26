@@ -21,6 +21,10 @@ if HAS_API:
     from policy_copilot.web_library import MAX_FILE_BYTES
 
 
+EDITOR_KEY = "test-editor-key-1234"
+EDITOR = {"Authorization": f"Bearer {EDITOR_KEY}"}
+
+
 class Encoder:
     dimensions = 2
     identity = {"id": "test"}
@@ -54,15 +58,16 @@ class WebTests(unittest.TestCase):
         corpus = root / "corpus.json"
         self.passages = [{"id": "sample#1", "text": "The library opens at noon."}]
         corpus.write_text(json.dumps({"passages": self.passages}), encoding="utf-8")
-        self.enterContext(patch.dict(os.environ, POLICY_CORPUS=str(corpus), POLICY_SAVE_LIBRARY="0"))
+        self.enterContext(patch.dict(os.environ, POLICY_CORPUS=str(corpus), POLICY_SAVE_LIBRARY="0",
+                                     POLICY_EDITOR_KEY=EDITOR_KEY))
         self.factory = self.enterContext(patch("policy_copilot.api.PolicyQA", side_effect=fake_qa))
         self.client = self.enterContext(TestClient(app, base_url="http://localhost", raise_server_exceptions=False))
 
     def library(self):
         return self.client.get("/api/library").json()
 
-    def upload(self, files):
-        return self.client.post("/api/library", files=[("files", (name, data)) for name, data in files])
+    def upload(self, files, headers=EDITOR):
+        return self.client.post("/api/library", headers=headers, files=[("files", (name, data)) for name, data in files])
 
     def ask(self, revision, question="When does the library open?"):
         return self.client.post("/api/ask", json={"question": question, "revision": revision})
@@ -203,6 +208,7 @@ class WebTests(unittest.TestCase):
     def test_body_limit_rejects_before_parsing(self):
         from policy_copilot.web_library import MAX_BODY_BYTES
         response = self.client.post("/api/library", content=b"x", headers={
+            **EDITOR,
             "content-length": str(MAX_BODY_BYTES + 1), "content-type": "multipart/form-data"})
         self.assertEqual(response.status_code, 413)
         self.assertIsInstance(response.json()["detail"], str)
@@ -218,6 +224,52 @@ class WebTests(unittest.TestCase):
         self.assertNotIn("private", response.text)
         self.assertEqual(self.library(), original)
         self.assertEqual(self.ask(original["revision"]).status_code, 200)
+
+    def test_readers_can_ask_but_not_change_the_library(self):
+        original = self.library()
+        self.assertTrue(original["uploads"])
+        for headers in ({}, {"Authorization": "Bearer wrong-key-1234567"}, {"Authorization": EDITOR_KEY},
+                        {"Authorization": "Bearer "}, {"Authorization": "Bearer \u00e9".encode("latin-1")},
+                        {"Authorization": f"Basic {EDITOR_KEY}"}):
+            with self.subTest(headers=headers), patch("policy_copilot.api.build_library") as build:
+                response = self.upload([("a.txt", b"A forged rule.")], headers)
+                self.assertEqual(response.status_code, 403)
+                self.assertNotIn(EDITOR_KEY, response.text)
+                build.assert_not_called()
+        # The router also accepts a path that ends in a line break.
+        response = self.client.post("/api/library%0A", files=[("files", ("a.txt", b"A forged rule."))])
+        self.assertEqual(response.status_code, 403)
+        # A refusal comes before the size check, so readers cannot make the server read a body.
+        self.assertEqual(self.client.post("/api/library", content=b"x", headers={
+            "content-length": "999999999"}).status_code, 403)
+        self.assertEqual(self.library(), original)
+        self.assertEqual(self.ask(original["revision"]).status_code, 200)
+
+    def test_uploads_are_off_without_an_editor_key(self):
+        with patch.dict(os.environ, POLICY_EDITOR_KEY=""), TestClient(app, base_url="http://localhost") as client:
+            self.assertFalse(client.get("/api/library").json()["uploads"])
+            for headers in ({}, EDITOR, {"Authorization": "Bearer "}, {"Authorization": "Bearer None"}):
+                response = client.post("/api/library", headers=headers, files=[("files", ("a.txt", b"x"))])
+                self.assertEqual((response.status_code, response.json()["detail"]), (403, "Uploads are turned off"))
+            response = client.post("/api/library%0A", files=[("files", ("a.txt", b"x"))])
+            self.assertEqual(response.status_code, 403)
+
+    def test_a_weak_editor_key_stops_the_start(self):
+        for key in ("fifteen-letters", "has spaces in the key", "\u043a\u043b\u044e\u0447" * 5):
+            with self.subTest(key=key), patch.dict(os.environ, POLICY_EDITOR_KEY=key), \
+                    self.assertRaisesRegex(ValueError, "POLICY_EDITOR_KEY") as caught, TestClient(app):
+                pass
+            self.assertNotIn(key, str(caught.exception))
+
+    def test_compose_starts_with_the_full_library_and_passes_the_key(self):
+        from policy_copilot.model_answers import CORPUS
+        root = Path(__file__).resolve().parents[1]
+        name = CORPUS.relative_to(root).as_posix()
+        self.assertEqual(name, "data/retrieval_v2/corpus.json")
+        compose = (root / "compose.yaml").read_text(encoding="utf-8")
+        self.assertIn("${POLICY_CORPUS:-" + name + "}", compose)
+        self.assertIn("POLICY_EDITOR_KEY: ${POLICY_EDITOR_KEY:-}", compose)
+        self.assertIn("!" + name, (root / ".dockerignore").read_text(encoding="utf-8").splitlines())
 
     def test_host_origin_and_browser_fetch_protection(self):
         for headers in ({"host": "attacker.example"}, {"origin": "https://evil.example"},

@@ -1,15 +1,15 @@
 # Usage
 
 All examples run from the repository root. Use synthetic documents only: the
-service has no authentication and is meant for one local user.
+service has no user accounts and is meant for one local machine.
 
 ## Use the workspace
 
-By default the workspace starts with the synthetic Riverglass policies. Select a
+By default the workspace starts with the 299 synthetic Riverglass passages. Select a
 suggested question or enter your own, then ask. The answer includes source
 quotes and the candidate rankings before and after reranking.
 
-Use the document library to upload UTF-8 text, Markdown or text-based PDF
+An [editor](#readers-and-editors) can upload UTF-8 text, Markdown or text-based PDF
 files. Compose queues indexing in a separate worker. You can keep asking
 questions about the current library while the new one is indexing. The new
 library replaces it only after indexing succeeds. A failed or timed-out job
@@ -21,7 +21,7 @@ Failed uploads, indexing jobs and answers are logged with the error type and
 code location. Error messages, filenames and document text are left out.
 The `POST /v1/answers` endpoint always uses the startup corpus.
 
-This is an unauthenticated, single-user local demo. Keep the published port
+This is a local demo without user accounts. Keep the published port
 on loopback and use synthetic documents. Anyone with access to the service
 can view the active library and its excerpts. Uploads are limited to 10 files
 of 5 MiB each and 2,000 passages per library. Scanned PDFs require OCR before
@@ -35,6 +35,29 @@ uploads screenshots as the `workspace-screenshots` artifact.
 The `models` volume caches downloads and `corpus` stores the embedding index and
 any ingested document text. Both survive `docker compose down`. Adding
 `--volumes` deletes them, including the ingested text.
+
+## Readers and editors
+
+Whoever can open the page is a reader: they can ask questions and see the library.
+Uploading replaces the library for everyone, so a forged document would be quoted as
+word for word truth. It is therefore off until you set an editor key of at least 16
+characters, for example in the ignored `.env` file:
+
+```sh
+echo "POLICY_EDITOR_KEY=$(openssl rand -hex 16)" >> .env
+docker compose up --build --wait --wait-timeout 900
+```
+
+Without Docker, export the variable before you start the API. The page then shows "Edit the library", which asks for the key. The browser forgets it
+when the page is reloaded. In the API, send it with `POST /api/library`:
+
+```sh
+. ./.env
+curl -H "Authorization: Bearer $POLICY_EDITOR_KEY" -F files=@policy.txt http://127.0.0.1:8000/api/library
+```
+
+All editors share one key, and uploads are not tied to a person or approved by a second
+one. A real deployment needs the company login, named document owners and an approval step.
 
 ## Personal data in questions
 
@@ -124,6 +147,23 @@ replaces the local corpus. Recreate the API with the same `POLICY_CORPUS`
 setting after updates. Running the first startup command with that variable
 unset selects Riverglass again.
 
+## Leave out rules that are no longer in force
+
+A passage in a corpus JSON file can carry the first and the last day on which it
+applies. Both are optional:
+
+```json
+{"id": "fees#1", "text": "The monthly fee is 6 dollars.", "valid_from": "2025-01-01", "valid_to": "2026-12-31"}
+```
+
+The dates are stored next to the vector, in the Qdrant payload. Each search skips
+passages that are not in force today, so the answer model never sees them. They stay
+in the file. A new day needs no restart. Set `TZ`, for example `TZ=Asia/Manila`, because
+Compose uses UTC by default.
+
+Only a file selected with `POLICY_CORPUS` can carry dates. Uploaded and ingested files
+have none and are always in force.
+
 ## Develop locally
 
 Run the API from your checkout and keep only the answer model in Docker. Its
@@ -205,8 +245,8 @@ curl -H 'Content-Type: application/json' http://127.0.0.1:8000/v1/answers \
 ```
 
 - The first question should return `answered` with an `answer` and a
-  `citations` array containing the source ID `riverglass/card/v1#2` and
-  a verbatim `quote`.
+  `citations` array containing a verbatim `quote` from `riverglass/card/v1#2` or its
+  copy `riverglass/call-center-faq/v1#5`.
 - The fee is missing. Expect `abstained` or `rejected`, a `reason`, an
   insufficient-evidence message and no citations. An `unverified` response
   means the model output could not be validated. All are HTTP 200 results.

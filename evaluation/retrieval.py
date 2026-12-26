@@ -159,7 +159,7 @@ def build_report(corpus, labels, method, candidate_ids, ranked_ids):
 
 
 # Current result, not a target. Lower it when retrieval improves.
-MAX_MISSED = 4
+MAX_MISSED = 1
 
 
 def check_development(report):

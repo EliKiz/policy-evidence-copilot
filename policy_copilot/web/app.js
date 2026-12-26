@@ -31,12 +31,12 @@ function icon(name) {
 
 function displayName(name, demo) {
   const match = demo && /^riverglass\/([^/]+)\/v\d+$/i.exec(name);
-  return match ? (names[match[1]] || match[1].replace(/[-_]/g, " ")) : name;
+  return match ? (names[match[1]] || match[1][0].toUpperCase() + match[1].slice(1).replace(/[-_]/g, " ")) : name;
 }
 
 function updateControls() {
   $("ask-button").disabled = state.asking || !state.revision;
-  $("dropzone").disabled = state.uploading || Boolean(state.jobId) || !state.revision;
+  $("dropzone").disabled = state.uploading || Boolean(state.jobId) || !state.revision || !$("editor-key").value;
   $("file-input").disabled = $("dropzone").disabled;
   document.querySelectorAll(".sample").forEach((button) => { button.disabled = state.asking; });
 }
@@ -80,6 +80,7 @@ function renderLibrary(data) {
   if (state.revision && state.revision !== data.revision) invalidateAnswers();
   state.revision = data.revision;
   state.demo = Boolean(data.demo);
+  $("editor").hidden = !data.uploads;
   $("library-mode").textContent = state.demo ? "Demo library" : "Uploaded library";
   $("doc-count").textContent = data.documents.length + (data.documents.length === 1 ? " document" : " documents");
   const count = data.documents.reduce((sum, doc) => sum + (Number(doc.chunks) || 0), 0);
@@ -96,7 +97,7 @@ function renderLibrary(data) {
     item.append(mark, info);
     list.append(item);
   }
-  if (!data.documents.length) list.append(element("li", "empty-library", "No documents yet. Upload files to begin."));
+  if (!data.documents.length) list.append(element("li", "empty-library", "No documents yet."));
   $("samples").hidden = !state.demo;
   document.querySelector(".prompt-label").hidden = !state.demo;
   connection("ready", "Library ready");
@@ -320,9 +321,16 @@ async function askQuestion(event) {
 }
 
 async function uploadFiles(fileList) {
+  const key = $("editor-key").value;
   if (state.uploading || state.jobId || !state.revision) return;
   const files = Array.from(fileList || []);
   if (!files.length) return;
+  // A header can carry only these characters.
+  if (!/^[\x21-\x7e]+$/.test(key)) {
+    showLibraryError(key ? "Check the editor key. It has only Latin letters, digits and signs." : "Enter the editor key first.");
+    $("file-input").value = "";
+    return;
+  }
   showLibraryError("");
   if (files.length > 10 || files.some((file) => !/\.(pdf|md|txt)$/i.test(file.name) || !file.size || file.size > 5 * 1024 * 1024)) {
     showLibraryError("Choose up to 10 nonempty PDF, MD or TXT files, each at most 5 MiB.");
@@ -335,7 +343,9 @@ async function uploadFiles(fileList) {
   updateControls();
   indexingStatus("Uploading documents…");
   try {
-    const data = await request("/api/library", { method: "POST", body: form });
+    const data = await request("/api/library", {
+      method: "POST", headers: { Authorization: "Bearer " + key }, body: form
+    });
     if (typeof data.job_id === "string" && data.status === "queued") {
       startJob(data.job_id);
     } else {
@@ -373,6 +383,7 @@ document.querySelectorAll(".sample").forEach((button) => {
     $("question").focus();
   });
 });
+$("editor-key").addEventListener("input", updateControls);
 $("dropzone").addEventListener("click", () => $("file-input").click());
 $("file-input").addEventListener("change", (event) => uploadFiles(event.target.files));
 let dragDepth = 0;

@@ -60,12 +60,14 @@ services:
       POLICY_SEARCH: qdrant
       POLICY_LLM_URL: ${POLICY_LLM_URL:-http://llm:8080}
       POLICY_LLM_MODEL: ${POLICY_LLM_MODEL:-Qwen3.5-4B-Q4_K_M.gguf}
+      TZ: ${TZ:-UTC}
+      POLICY_EDITOR_KEY: ${POLICY_EDITOR_KEY:-}
       LANGFUSE_BASE_URL: ${LANGFUSE_BASE_URL:-}
       LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
       LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
       POLICY_REDIS_URL: redis://redis:6379/0
       POLICY_SAVE_LIBRARY: "${POLICY_SAVE_LIBRARY:-0}"
-      POLICY_CORPUS: ${POLICY_CORPUS:-data/retrieval_v1/corpus.json}
+      POLICY_CORPUS: ${POLICY_CORPUS:-data/retrieval_v2/corpus.json}
   worker:
     build: .
     command: ["python", "-m", "policy_copilot.indexing"]
