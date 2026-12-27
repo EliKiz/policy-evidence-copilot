@@ -87,6 +87,20 @@ services:
     environment:
       POLICY_REDIS_URL: redis://redis:6379/0
       HF_HUB_OFFLINE: "1"
+  # The closed exam, see docs/exam.md. No Langfuse settings: traces would store the hidden questions.
+  exam:
+    profiles: [exam]
+    build: .
+    entrypoint: ["python", "-m", "evaluation.exam", "/exam.json"]
+    volumes:
+      - models:/home/rag/models
+      - ./evaluation:/app/evaluation:ro
+      - ./data:/app/data:ro
+      - ${POLICY_EXAM_FILE:-/dev/null}:/exam.json:ro
+    environment:
+      POLICY_LLM_URL: ${POLICY_LLM_URL:-http://llm:8080}
+      POLICY_LLM_MODEL: ${POLICY_LLM_MODEL:-Qwen3.5-4B-Q4_K_M.gguf}
+      TZ: ${TZ:-UTC}
 
 volumes:
   llm:

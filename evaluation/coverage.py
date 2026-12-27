@@ -83,12 +83,14 @@ def inspect_withheld(row, docs, expected, originals):
     return result
 
 
-def audit(report):
-    labels = json.loads(LABELS.read_text(encoding="utf-8"))
+def audit(report, dataset=None):
+    """Compare a report with its labels. The exam passes its own corpus, questions and sentences."""
     split = report["split"]
-    if split not in ("development", "held-out"):
-        raise ValueError("Expected one answer evaluation split")
-    corpus, questions = load_dataset(split=split)
+    if dataset is None:
+        if split not in ("development", "held-out"):
+            raise ValueError("Expected one answer evaluation split")
+        dataset = *load_dataset(split=split), json.loads(LABELS.read_text(encoding="utf-8"))
+    corpus, questions, labels = dataset
     docs = {p["id"]: p["text"] for p in corpus["passages"]}
     originals = original_ids(corpus)
     rows = {row["id"]: row for row in report["queries"]}

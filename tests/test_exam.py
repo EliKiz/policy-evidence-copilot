@@ -1,0 +1,107 @@
+from contextlib import redirect_stderr, redirect_stdout
+import io
+import json
+import os
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from evaluation import exam
+from evaluation.retrieval import load_dataset
+
+SOURCE = "riverglass/card/v1#2"
+SECRET = "Where does the zebra keep its card"
+
+
+class ExamTests(unittest.TestCase):
+    def setUp(self):
+        corpus, _ = load_dataset(split="development")
+        self.passages = {p["id"]: p for p in corpus["passages"]}
+        self.sentences = sorted(exam.sentences(self.passages[SOURCE]["text"]))
+        self.questions = [
+            {"id": "x1", "question": SECRET + "?", "required": {SOURCE: self.sentences}},
+            {"id": "x2", "question": SECRET + " at night?", "required": {}},
+        ]
+
+    def run_exam(self, *flags, answers=None, content=None):
+        """Run the command with a stub answer pipeline and return the exit code and all output."""
+        class QA:
+            def __init__(self, passages):
+                self.tracing = "LANGFUSE_PUBLIC_KEY" in os.environ
+                outer.assertFalse(self.tracing)
+
+            def answer(self, question, **_):
+                return dict(answers[question])
+
+        outer, output, code = self, io.StringIO(), 0
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "exam.json"
+            path.write_text(json.dumps({"questions": self.questions}) if content is None else content)
+            with (patch.object(exam, "PolicyQA", QA), patch.dict(os.environ, {"LANGFUSE_PUBLIC_KEY": "pk"}),
+                  redirect_stdout(output), redirect_stderr(output)):
+                try:
+                    exam.main([str(path), *flags])
+                except SystemExit as error:
+                    code = error.code
+        self.assertNotIn("zebra", output.getvalue())
+        return code, output.getvalue()
+
+    def answered(self):
+        text = self.passages[SOURCE]["text"]
+        return {"status": "answered", "answer": f"{text} [{SOURCE}]",
+                "citations": [{"source": SOURCE, "quote": text}], "reranked_top_five": [SOURCE]}
+
+    def refused(self, ranked=()):
+        return {"status": "abstained", "reason": "model_reported_unknown", "answer": "No", "citations": [],
+                "reranked_top_five": list(ranked)}
+
+    def test_prints_totals_without_questions(self):
+        first, second = (q["question"] for q in self.questions)
+        code, output = self.run_exam("--failed", answers={first: self.answered(), second: self.refused()})
+        self.assertEqual(code, 0)
+        self.assertIn("Search found every needed rule: 1 of 1", output)
+        self.assertIn("Complete answers with exact sources: 1 of 1", output)
+        self.assertIn("False answers: 0 of 1", output)
+        self.assertIn("Failed: none", output)
+
+        code, output = self.run_exam("--failed", answers={first: self.refused(), second: self.answered()})
+        self.assertIn("Search found every needed rule: 0 of 1", output)
+        self.assertIn("Complete answers with exact sources: 0 of 1", output)
+        self.assertIn("Answerable questions without an answer: 1 of 1", output)
+        self.assertIn("False answers: 1 of 1", output)
+        self.assertIn("Failed: x1, x2", output)
+
+    def test_check_needs_no_model(self):
+        code, output = self.run_exam("--check")
+        self.assertEqual(code, 0)
+        self.assertIn("1 questions with an answer, 1 without", output)
+
+    def test_reports_every_problem_by_id(self):
+        _, public = load_dataset(split="development")
+        copy = next(p["id"] for p in self.passages.values() if "duplicate_of" in p)
+        expired = next(p["id"] for p in self.passages.values() if "valid_to" in p)
+        self.questions += [
+            {"id": "x2", "question": "Zebra again?", "required": {}},
+            {"id": "x3", "question": public["queries"][0]["question"].upper(), "required": {}},
+            {"id": "x4", "question": "Zebra copy?", "required": {copy: ["Text."]}},
+            {"id": "x5", "question": "Zebra old?", "required": {expired: ["Text."]}},
+            {"id": "x6", "question": "Zebra part?", "required": {SOURCE: [self.sentences[0][:-5]]}},
+            {"id": "x7", "question": "Zebra empty?", "required": {SOURCE: []}},
+            {"question": "Zebra without ID?", "required": {}},
+        ]
+        code, output = self.run_exam("--check")
+        self.assertEqual(code, 1)
+        self.assertEqual([line.split(":")[0] for line in output.splitlines()],
+                         ["x2", "x3", "x4", "x5", "x6", "x7", "Entry 9 needs an id, a question and a required object"])
+
+    def test_refuses_unusable_files(self):
+        for content in ("", "[]", '{"questions": []}', '{"questions": "zebra"}', '{"zebra'):
+            with self.subTest(content=content):
+                self.assertEqual(self.run_exam("--check", content=content)[0], 1)
+        self.questions.pop()
+        self.assertEqual(self.run_exam("--check")[0], 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
