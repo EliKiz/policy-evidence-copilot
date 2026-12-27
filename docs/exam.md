@@ -1,0 +1,87 @@
+# Closed exam
+
+The development questions are public, and coding agents tune the system against them.
+The exam uses other questions, which stay outside the repository. It shows whether an
+improvement also holds for questions nobody has worked on.
+
+No exam has been run yet: the questions still have to be written.
+
+## Rules
+
+- Keep the exam file outside every folder that a coding agent can read. Do not commit it,
+  paste it into a coding session or put its path in `.env`.
+- Run the exam before a release and after a large change, such as a new answer model.
+  Do not run it for every pull request.
+- Never fix a failed exam question directly. Write a similar development question and
+  fix that one.
+- Replace the questions once they have guided several decisions.
+
+A folder outside the project is a convention, not a lock: an agent that may read the
+whole disk can still open the file. An encrypted disk image, opened only for the exam,
+closes that gap. The model server sees the questions, so turn off prompt logging there,
+for example in LM Studio.
+
+## Write the questions
+
+Use a new chat without access to this repository, preferably with a model from another
+vendor than the one that wrote the code. Attach `data/retrieval_v2/corpus.json` and send:
+
+```text
+You are writing a closed exam for a system that answers questions from bank rules.
+The attached JSON holds all rules of a fictional bank. The system may only quote
+sentences from it, and it must refuse when the rules do not answer the question.
+
+Write 100 questions in English: 50 that the rules answer and 50 that they do not.
+
+All questions:
+- Write as a customer or a branch employee would. Vary length, tone and wording, and do
+  not copy phrases from the rules.
+- Spread them over many documents and products.
+- Do not include personal data.
+
+Questions with an answer:
+- Use only passages without "valid_to" and without "duplicate_of".
+- About 10 should need sentences from two different passages.
+- If two passages state the same fact, choose another question.
+- List every sentence that the answer needs and no other sentence. Copy each one whole
+  and word for word, from its first word to its final punctuation mark.
+
+Questions without an answer:
+- Stay close to a real rule: ask for an amount, a deadline or a condition that the rule
+  leaves out, or for something that only another product has.
+- Read all passages first. If one could reasonably count as an answer, even "no" or
+  "not decided yet", replace the question.
+
+Return one JSON file and nothing else, in this form. An empty "required" object means
+that the documents do not answer the question.
+
+{"questions": [
+  {"id": "x01", "question": "...", "required": {"passage id": ["Whole sentence."]}},
+  {"id": "x02", "question": "...", "required": {}}
+]}
+```
+
+Save the file, for example as `~/exam/exam.json`. Then read at least 20 questions, half of
+them without an answer, and correct wrong labels. [exam-example.json](exam-example.json)
+shows the format.
+
+## Run it
+
+Start the project first, so that its answer model is available. From the repository root:
+
+```sh
+POLICY_EXAM_FILE=~/exam/exam.json docker compose run --rm --build exam --check
+POLICY_EXAM_FILE=~/exam/exam.json docker compose run --rm --build exam
+```
+
+`--check` needs no model. It reports format errors, inexact sentences, outdated or copied
+passages and repeated public questions, by question ID only. It cannot tell whether
+a label is right.
+
+The exam prints totals, for example `False answers: 3 of 50`, and no question text. Add
+`--failed` to list the IDs of failed questions for your own review. Nothing is
+saved or sent to Langfuse. The exam uses the model from `POLICY_LLM_URL` and
+`POLICY_LLM_MODEL`, like the project itself.
+
+The first line contains a fingerprint of the file. Compare two results only when it is
+the same.

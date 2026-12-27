@@ -1,0 +1,16 @@
+{
+  "questions": [
+    {
+      "id": "x01",
+      "question": "My wallet is probably somewhere in my flat. How do I block my debit card for now?",
+      "required": {
+        "riverglass/card/v1#2": ["A card temporarily misplaced at home can be locked in the mobile app."]
+      }
+    },
+    {
+      "id": "x02",
+      "question": "Which colors can I choose for my debit card?",
+      "required": {}
+    }
+  ]
+}

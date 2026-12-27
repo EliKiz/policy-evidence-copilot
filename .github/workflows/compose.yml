@@ -13,6 +13,10 @@ on:
       - 'evaluation/qdrant_parity.py'
       - 'evaluation/retrieval.py'
       - 'evaluation/metrics.py'
+      - 'evaluation/answers.py'
+      - 'evaluation/coverage.py'
+      - 'evaluation/exam.py'
+      - 'docs/exam-example.json'
       - 'requirements/**'
       - 'data/retrieval_v2/**'
 
@@ -37,6 +41,13 @@ jobs:
         run: |
           docker compose exec -T api sh -c 'test "$(id -u)" != 0 && test -s .rag-cache/riverglass-dense.json'
           python3 tests/compose_smoke.py
+      - name: Run the exam command on the public example
+        run: |
+          (docker compose run --rm -T exam --check 2>&1 || true) | grep "POLICY_EXAM_FILE"
+          export POLICY_EXAM_FILE="$PWD/docs/exam-example.json"
+          docker compose run --rm -T exam --check
+          docker compose run --rm -T exam --failed | tee exam.txt
+          grep -q "^Malformed model output: 0$" exam.txt
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: '3.11'

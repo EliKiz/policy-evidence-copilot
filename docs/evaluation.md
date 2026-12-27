@@ -137,8 +137,8 @@ from 1 of 20 to 9 of 60 when 40 questions were added, not because answers got wo
 - The documents and questions were written with an AI model, and the maintainer
   has not yet reviewed every label. Real documents are longer and less regular.
 - The new documents were written with the existing held-out questions known, and
-  those questions have been inspected during development. New hidden questions
-  are needed for an unbiased estimate.
+  those questions have been inspected during development. The [closed exam](exam.md)
+  is meant to give an unbiased estimate, but its questions do not exist yet.
 - With 16 answerable and four unanswerable held-out questions, small differences are noise.
 - An exact quote proves where the text came from, not that it fully answers the
   question.
