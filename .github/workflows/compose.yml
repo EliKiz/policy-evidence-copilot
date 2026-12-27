@@ -43,6 +43,7 @@ jobs:
           python3 tests/compose_smoke.py
       - name: Run the exam command on the public example
         run: |
+          (docker compose run --rm -T exam --check 2>&1 || true) | grep "POLICY_EXAM_FILE"
           export POLICY_EXAM_FILE="$PWD/docs/exam-example.json"
           docker compose run --rm -T exam --check
           docker compose run --rm -T exam --failed | tee exam.txt

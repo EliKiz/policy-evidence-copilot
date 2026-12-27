@@ -70,7 +70,7 @@ method, retrieval scores and limits.
 
 - [Usage](docs/usage.md): uploads, REST API, command line, running without Docker
 - [Evaluation](docs/evaluation.md): measurements and known limits
-- [Closed exam](docs/exam.md): hidden questions that coding agents never see
+- [Closed exam](docs/exam.md): a command to measure on questions kept outside the repository (not written yet)
 - [Development](docs/development.md): layout, tests and the AI review process
 
 Independent portfolio project using synthetic data only. Developed with AI

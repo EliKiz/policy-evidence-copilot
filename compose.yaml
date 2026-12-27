@@ -96,7 +96,12 @@ services:
       - models:/home/rag/models
       - ./evaluation:/app/evaluation:ro
       - ./data:/app/data:ro
-      - ${POLICY_EXAM_FILE:-/dev/null}:/exam.json:ro
+      - type: bind
+        source: ${POLICY_EXAM_FILE:-/dev/null}
+        target: /exam.json
+        read_only: true
+        bind:
+          create_host_path: false
     environment:
       POLICY_LLM_URL: ${POLICY_LLM_URL:-http://llm:8080}
       POLICY_LLM_MODEL: ${POLICY_LLM_MODEL:-Qwen3.5-4B-Q4_K_M.gguf}

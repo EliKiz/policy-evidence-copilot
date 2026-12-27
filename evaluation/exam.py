@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import sys
 
 from evaluation.answers import evaluate_answers
@@ -18,10 +19,15 @@ def load_exam(path):
     """Return the corpus, questions and required sentences, or list every problem by question ID."""
     corpus, development = load_dataset(split="development")
     _, held_out = load_dataset(split="held-out")
+    text = path.read_text(encoding="utf-8-sig")
+    if not text.strip():
+        raise ValueError("The exam file is empty. With Compose, name it in POLICY_EXAM_FILE")
     try:
-        cases = json.loads(path.read_text(encoding="utf-8"))["questions"]
-    except (ValueError, KeyError, TypeError):
-        raise ValueError('The exam file must be JSON with a "questions" list') from None
+        cases = json.loads(text)["questions"]
+    except json.JSONDecodeError as error:
+        raise ValueError(f"The exam file is not valid JSON, see line {error.lineno}") from None
+    except (KeyError, TypeError):
+        raise ValueError('The exam file needs a "questions" list') from None
     if not isinstance(cases, list) or not cases:
         raise ValueError("The exam has no questions")
 
@@ -34,8 +40,10 @@ def load_exam(path):
     seen = {normalize(q["question"]) for q in development["queries"] + held_out["queries"]}
     ids, problems, queries, required = set(), [], [], {}
     for number, case in enumerate(cases, 1):
-        if not has_nonempty_strings(case, ("id", "question")) or not isinstance(case.get("required"), dict):
-            problems.append(f"Entry {number} needs an id, a question and a required object")
+        # Messages repeat IDs, so an ID must be too short to be a question.
+        if (not has_nonempty_strings(case, ("id", "question")) or not isinstance(case.get("required"), dict)
+                or not re.fullmatch(r"[A-Za-z0-9_-]{1,12}", case["id"])):
+            problems.append(f"Entry {number} needs a short id, a question and a required object")
             continue
         key, needed = case["id"], case["required"]
         if key in ids:
@@ -44,7 +52,9 @@ def load_exam(path):
             problems.append(f"{key}: the question repeats an earlier or a public one")
         for source, items in needed.items():
             if source not in texts:
-                problems.append(f"{key}: {source} is unknown, a copy or not in force")
+                known = any(source == passage["id"] for passage in corpus["passages"])
+                problems.append(f"{key}: {source if known else 'a passage ID'} is "
+                                + ("a copy or not in force" if known else "unknown"))
             elif (not isinstance(items, list) or not items or any(not isinstance(i, str) for i in items)
                   or not set(items) <= texts[source]):
                 problems.append(f"{key}: the sentences for {source} must be complete and word for word")
@@ -117,6 +127,9 @@ def main(argv=None):
         totals, failed = grade(report, dataset)
     except (OSError, ValueError, RuntimeError) as error:
         parser.exit(1, f"{error}\n")
+    except Exception as error:
+        # Other messages could quote a question.
+        parser.exit(1, f"The exam stopped: {type(error).__name__}\n")
     for name, value in totals.items():
         print(f"{name}: {value}")
     if args.failed:

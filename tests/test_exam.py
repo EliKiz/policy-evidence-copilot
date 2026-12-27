@@ -72,28 +72,63 @@ class ExamTests(unittest.TestCase):
         self.assertIn("False answers: 1 of 1", output)
         self.assertIn("Failed: x1, x2", output)
 
+    def test_grades_like_the_development_evaluation(self):
+        first, second = (q["question"] for q in self.questions)
+        text, partial = self.passages[SOURCE]["text"], self.answered()
+        partial["answer"] = f"{self.sentences[0]} [{SOURCE}]"
+        extra = self.answered()
+        other = self.passages["riverglass/identity/v1#2"]
+        extra["answer"] += f"\n{other['text']} [{other['id']}]"
+        extra["citations"].append({"source": other["id"], "quote": other["text"]})
+        copy_id = next(p["id"] for p in self.passages.values() if p.get("duplicate_of") == SOURCE)
+        copy = {"status": "answered", "answer": f"{text} [{copy_id}]",
+                "citations": [{"source": copy_id, "quote": text}], "reranked_top_five": [copy_id]}
+        broken = {**self.refused([SOURCE]), "status": "unverified", "reason": "invalid_model_output"}
+        for name, answer, complete, omitted, malformed in [
+            ("partial", partial, 0, 1, 0), ("extra source", extra, 0, 0, 0),
+            ("copy", copy, 1, 0, 0), ("malformed", broken, 0, 0, 1),
+        ]:
+            with self.subTest(name):
+                _, output = self.run_exam("--failed", answers={first: answer, second: self.refused()})
+                self.assertIn("Search found every needed rule: 1 of 1", output)
+                self.assertIn(f"Complete answers with exact sources: {complete} of 1", output)
+                self.assertIn(f"Answers that omit a needed sentence: {omitted} of 1", output)
+                self.assertIn(f"Malformed model output: {malformed}", output)
+                self.assertIn("Failed: none" if complete else "Failed: x1", output)
+
+    def test_an_unexpected_error_hides_its_message(self):
+        code, output = self.run_exam(answers={})  # The stub raises KeyError with the question.
+        self.assertEqual(code, 1)
+        self.assertIn("The exam stopped: KeyError", output)
+
     def test_check_needs_no_model(self):
         code, output = self.run_exam("--check")
         self.assertEqual(code, 0)
         self.assertIn("1 questions with an answer, 1 without", output)
 
     def test_reports_every_problem_by_id(self):
-        _, public = load_dataset(split="development")
-        copy = next(p["id"] for p in self.passages.values() if "duplicate_of" in p)
-        expired = next(p["id"] for p in self.passages.values() if "valid_to" in p)
+        public, held_out = (load_dataset(split=split)[1]["queries"][0]["question"]
+                            for split in ("development", "held-out"))
+        copy = next(p for p in self.passages.values() if "duplicate_of" in p)
+        expired = next(p for p in self.passages.values() if "valid_to" in p)
         self.questions += [
             {"id": "x2", "question": "Zebra again?", "required": {}},
-            {"id": "x3", "question": public["queries"][0]["question"].upper(), "required": {}},
-            {"id": "x4", "question": "Zebra copy?", "required": {copy: ["Text."]}},
-            {"id": "x5", "question": "Zebra old?", "required": {expired: ["Text."]}},
+            {"id": "x3", "question": public.upper(), "required": {}},
+            {"id": "x4", "question": "Zebra copy?", "required": {copy["id"]: list(exam.sentences(copy["text"]))}},
+            {"id": "x5", "question": "Zebra old?", "required": {expired["id"]: list(exam.sentences(expired["text"]))}},
             {"id": "x6", "question": "Zebra part?", "required": {SOURCE: [self.sentences[0][:-5]]}},
             {"id": "x7", "question": "Zebra empty?", "required": {SOURCE: []}},
+            {"id": "x8", "question": held_out, "required": {}},
+            {"id": "x9", "question": "Zebra swapped?", "required": {"The zebra rule.": [SOURCE]}},
             {"question": "Zebra without ID?", "required": {}},
+            {"id": "The zebra question?", "question": "Zebra as ID?", "required": {}},
+            {"id": "x12", "required": {}},
         ]
         code, output = self.run_exam("--check")
         self.assertEqual(code, 1)
         self.assertEqual([line.split(":")[0] for line in output.splitlines()],
-                         ["x2", "x3", "x4", "x5", "x6", "x7", "Entry 9 needs an id, a question and a required object"])
+                         ["x2", "x3", "x4", "x5", "x6", "x7", "x8", "x9"]
+                         + [f"Entry {n} needs a short id, a question and a required object" for n in (11, 12, 13)])
 
     def test_refuses_unusable_files(self):
         for content in ("", "[]", '{"questions": []}', '{"questions": "zebra"}', '{"zebra'):

@@ -4,6 +4,8 @@ The development questions are public, and coding agents tune the system against 
 The exam uses other questions, which stay outside the repository. It shows whether an
 improvement also holds for questions nobody has worked on.
 
+No exam has been run yet: the questions still have to be written.
+
 ## Rules
 
 - Keep the exam file outside every folder that a coding agent can read. Do not commit it,
@@ -40,6 +42,7 @@ All questions:
 Questions with an answer:
 - Use only passages without "valid_to" and without "duplicate_of".
 - About 10 should need sentences from two different passages.
+- If two passages state the same fact, choose another question.
 - List every sentence that the answer needs and no other sentence. Copy each one whole
   and word for word, from its first word to its final punctuation mark.
 
@@ -67,9 +70,8 @@ shows the format.
 Start the project first, so that its answer model is available. From the repository root:
 
 ```sh
-export POLICY_EXAM_FILE=~/exam/exam.json
-docker compose run --rm --build exam --check
-docker compose run --rm --build exam
+POLICY_EXAM_FILE=~/exam/exam.json docker compose run --rm --build exam --check
+POLICY_EXAM_FILE=~/exam/exam.json docker compose run --rm --build exam
 ```
 
 `--check` needs no model. It reports format errors, inexact sentences, outdated or copied
