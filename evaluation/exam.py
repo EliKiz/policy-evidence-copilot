@@ -15,21 +15,25 @@ from policy_copilot.model_answers import PolicyQA
 from policy_copilot.validity import today, validity
 
 
+class ExamFormatError(ValueError):
+    """A validation message safe to display without exposing question text."""
+
+
 def load_exam(path):
     """Return the corpus, questions and required sentences, or list every problem by question ID."""
     corpus, development = load_dataset(split="development")
     _, held_out = load_dataset(split="held-out")
     text = path.read_text(encoding="utf-8-sig")
     if not text.strip():
-        raise ValueError("The exam file is empty. With Compose, name it in POLICY_EXAM_FILE")
+        raise ExamFormatError("The exam file is empty. With Compose, name it in POLICY_EXAM_FILE")
     try:
         cases = json.loads(text)["questions"]
     except json.JSONDecodeError as error:
-        raise ValueError(f"The exam file is not valid JSON, see line {error.lineno}") from None
+        raise ExamFormatError(f"The exam file is not valid JSON, see line {error.lineno}") from None
     except (KeyError, TypeError):
-        raise ValueError('The exam file needs a "questions" list') from None
+        raise ExamFormatError('The exam file needs a "questions" list') from None
     if not isinstance(cases, list) or not cases:
-        raise ValueError("The exam has no questions")
+        raise ExamFormatError("The exam has no questions")
 
     day = today()
     texts = {}
@@ -63,9 +67,9 @@ def load_exam(path):
         queries.append({"id": key, "question": case["question"], "relevant_ids": list(needed)})
         required[key] = needed
     if problems:
-        raise ValueError("\n".join(problems))
+        raise ExamFormatError("\n".join(problems))
     if len({bool(query["relevant_ids"]) for query in queries}) < 2:
-        raise ValueError("The exam needs questions with and without an answer")
+        raise ExamFormatError("The exam needs questions with and without an answer")
     return corpus, {"version": corpus["version"], "split": "exam", "queries": queries}, required
 
 
@@ -125,7 +129,7 @@ def main(argv=None):
         qa = PolicyQA(corpus["passages"])
         report = evaluate_answers({**labels, "queries": progress(labels["queries"])}, qa, original_ids(corpus))
         totals, failed = grade(report, dataset)
-    except (OSError, ValueError, RuntimeError) as error:
+    except ExamFormatError as error:
         parser.exit(1, f"{error}\n")
     except Exception as error:
         # Other messages could quote a question.

@@ -96,6 +96,15 @@ class ExamTests(unittest.TestCase):
                 self.assertIn(f"Malformed model output: {malformed}", output)
                 self.assertIn("Failed: none" if complete else "Failed: x1", output)
 
+    def test_pipeline_errors_never_echo_questions(self):
+        for error_type in (ValueError, RuntimeError, OSError):
+            with self.subTest(error=error_type), patch.object(
+                exam, "evaluate_answers", side_effect=error_type(SECRET)
+            ):
+                code, output = self.run_exam("--failed")
+                self.assertEqual(code, 1)
+                self.assertIn(f"The exam stopped: {error_type.__name__}", output)
+
     def test_an_unexpected_error_hides_its_message(self):
         code, output = self.run_exam(answers={})  # The stub raises KeyError with the question.
         self.assertEqual(code, 1)
