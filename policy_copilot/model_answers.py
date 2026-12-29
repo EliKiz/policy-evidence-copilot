@@ -198,12 +198,12 @@ class PolicyQA:
         other.model = self.model
         return other
 
-    def answer(self, question, *, include_rankings=False, include_evidence=False, diagnose_rejections=False):
+    def answer(self, question, *, role=None, include_rankings=False, include_evidence=False, diagnose_rejections=False):
         # The API refuses personal data, the command line does not.
         shown = "withheld: personal data" if find_personal_data(question) else question
         with tracing.step("answer", input=shown) as trace:
             with tracing.step("search", as_type="retriever") as step:
-                candidates = self.search.search(question, k=20)
+                candidates = self.search.search(question, k=20, role=role)
                 step.update(output=[hit.source for hit in candidates])
             with tracing.step("rerank", as_type="retriever") as step:
                 evidence = rerank_hits(question, candidates, self.reranker)[:5]

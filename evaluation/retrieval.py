@@ -6,6 +6,7 @@ from pathlib import Path
 from statistics import fmean
 from time import perf_counter
 
+from policy_copilot.access import allowed_roles, visible
 from policy_copilot.lexical import Retriever
 from evaluation.metrics import ranking_metrics, summarize_rankings
 
@@ -32,6 +33,8 @@ def load_dataset(directory=DATASET, *, split=None):
         raise ValueError(f"Expected {split} labels in {filename}")
 
     passages = corpus["passages"]
+    # Questions are asked without a role, so limited passages can be neither found nor labeled.
+    passages[:] = [passage for passage in passages if visible(allowed_roles(passage), None)]
     if any(not has_nonempty_strings(passage, ("id", "text")) for passage in passages):
         raise ValueError("Every passage needs a non-empty ID and text")
     passage_ids = {passage["id"] for passage in passages}

@@ -4,7 +4,8 @@ import json
 from statistics import fmean, median
 from time import perf_counter_ns
 
-from evaluation.retrieval import build_report, load_dataset, original_ids
+from evaluation.retrieval import DATASET, build_report, load_dataset, original_ids
+from policy_copilot.access import EVERYONE
 from policy_copilot.dense_retrieval import DenseRetriever, MiniLMEncoder
 from policy_copilot.vector_store import QdrantIndex
 
@@ -43,9 +44,26 @@ def compare(dense, remote, split):
     require_parity(labels["queries"], rankings["scan"], rankings["qdrant"], original_ids(corpus))
 
 
+def require_access(dense, remote):
+    """Search with each limited passage's own vector. Only its roles may find it, and they find it first."""
+    limited = [i for i, roles in enumerate(dense.roles) if EVERYONE not in roles]
+    callers = {None}.union(*(dense.roles[i] for i in limited))
+    if not limited:
+        raise SystemExit("The corpus needs passages limited to a role")
+    for i in limited:
+        for role in callers:
+            for lookup in (dense.search_vector, remote.search_vector):
+                found = [hit.source for hit in lookup(dense.vectors[i], 20, role)]
+                source = dense.documents[i][0]
+                if (found[0] == source) != (role in dense.roles[i]) or (source in found) != (role in dense.roles[i]):
+                    raise SystemExit(f"Wrong access to {source} for {role}")
+    print(f"{len(limited)} limited passages reach only their roles")
+
+
 if __name__ == "__main__":
-    data, _ = load_dataset(split="development")
+    data = json.loads((DATASET / "corpus.json").read_text(encoding="utf-8"))
     dense = DenseRetriever(data["passages"], MiniLMEncoder())
     remote = QdrantIndex(dense)
+    require_access(dense, remote)
     for split in ("development", "held-out"):
         compare(dense, remote, split)

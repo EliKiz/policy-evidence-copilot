@@ -6,6 +6,7 @@ import time
 from urllib.error import URLError
 from urllib.request import Request, urlopen
 
+from policy_copilot.access import EVERYONE, visible
 from policy_copilot.lexical import Hit
 from policy_copilot.validity import today
 
@@ -22,8 +23,9 @@ class QdrantIndex:
     def __init__(self, dense):
         self.documents = dense.documents
         self.validity = dense.validity
+        self.roles = dense.roles
         digest = hashlib.sha256(json.dumps(dense.metadata, sort_keys=True).encode())
-        for row in zip(self.documents, dense.vectors, self.validity, strict=True):
+        for row in zip(self.documents, dense.vectors, self.validity, self.roles, strict=True):
             digest.update(json.dumps(row).encode())
         self.path = "collections/policy_" + digest.hexdigest()
         for attempt in range(30):
@@ -40,20 +42,27 @@ class QdrantIndex:
         # Replay all batches so interrupted uploads cannot leave a partial index.
         for start in range(0, len(dense.vectors), 128):
             points = [{"id": i, "vector": dense.vectors[i],
-                       "payload": dict(zip(("valid_from", "valid_to"), self.validity[i]))}
+                       "payload": {"valid_from": self.validity[i][0], "valid_to": self.validity[i][1],
+                                   "allowed_roles": self.roles[i]}}
                       for i in range(start, min(start + 128, len(dense.vectors)))]
             request(self.path + "/points?wait=true", {"points": points}, "PUT")
 
-    def search_vector(self, query, k):
+    def search_vector(self, query, k, role=None):
         day = today()
         result = request(self.path + "/points/query", {
             "query": query, "limit": k, "params": {"exact": True},
             "filter": {"must": [{"key": "valid_from", "range": {"lte": day}},
-                                {"key": "valid_to", "range": {"gte": day}}]},
+                                {"key": "valid_to", "range": {"gte": day}},
+                                {"key": "allowed_roles",
+                                 "match": {"any": [EVERYONE] + ([role] if role else [])}}]},
             "with_payload": False, "with_vector": False,
         }, "POST")
         hits = [Hit(*self.documents[row["id"]], row["score"]) for row in result["points"]]
-        in_force = sum(start <= day <= end for start, end in self.validity)
-        if len(hits) != min(k, in_force):
+        expected = sum(start <= day <= end and visible(roles, role)
+                       for (start, end), roles in zip(self.validity, self.roles, strict=True))
+        # Check again here: a mistake in the filter must stop the answer, not open a document.
+        if any(not visible(self.roles[row["id"]], role) for row in result["points"]):
+            raise RuntimeError("Qdrant returned a passage outside the caller's role")
+        if len(hits) != min(k, expected):
             raise RuntimeError("Incomplete Qdrant search result")
         return sorted(hits, key=lambda hit: (-hit.score, hit.source))

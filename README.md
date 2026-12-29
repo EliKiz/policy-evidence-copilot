@@ -29,7 +29,8 @@ Open <http://127.0.0.1:8000> and try both:
   is [refused](docs/images/refusal.png), because no document mentions the fee.
 
 Readers can only ask. To replace the library with your own PDF, Markdown or text files,
-[set an editor key](docs/usage.md#readers-and-editors). Stop with
+[set an editor key](docs/usage.md#readers-and-editors). Some documents can be
+[limited to a role](docs/usage.md#documents-for-one-role). Stop with
 `docker compose down`.
 
 ## How it works

@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import os
 from pathlib import Path
 from urllib.request import Request, urlopen
 
@@ -10,14 +11,30 @@ URL = "http://127.0.0.1:8000"
 DATA = Path(__file__).resolve().parents[1] / "data" / "retrieval_v2"
 
 
-def ask(question):
+def ask(question, headers={}):
     request = Request(
         URL + "/v1/answers",
         data=json.dumps({"question": question}).encode(),
-        headers={"Content-Type": "application/json"},
+        headers={"Content-Type": "application/json", **headers},
     )
     with urlopen(request, timeout=180) as response:
         return json.load(response)
+
+
+def check_access():
+    """The same question with and without the key of the role that may read the rule."""
+    source = "riverglass/fee-waivers/v1#1"
+    question = "How much can a branch manager waive in fees for one member per calendar year?"
+    keys = dict(entry.split("=", 1) for entry in os.environ["POLICY_ROLE_KEYS"].split(","))
+    for role, allowed in ((None, False), ("compliance", False), ("branch-manager", True)):
+        headers = {"Authorization": f"Bearer {keys[role]}"} if role else {}
+        with urlopen(Request(URL + "/api/library", headers=headers), timeout=10) as response:
+            names = {row["name"] for row in json.load(response)["documents"]}
+        result = ask(question, headers)
+        cited = source in {citation["source"] for citation in result["citations"]}
+        if (source.split("#")[0] in names) != allowed or cited != allowed or ("100 dollars" in result["answer"]) != allowed:
+            raise SystemExit(f"Wrong access to {source} for {role}: {result['status']}")
+        print(f"Verified access to {source} for {role or 'everyone'}")
 
 
 def check(local):
@@ -42,6 +59,7 @@ def check(local):
         if refusal["status"] not in {"abstained", "rejected"} or refusal["citations"]:
             raise SystemExit("Expected a refusal without citations for the missing fee")
         print("Verified the missing-fee refusal")
+        check_access()
 
     result = ask(question)
     if result["status"] != "answered" or not result["citations"]:

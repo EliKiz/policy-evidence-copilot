@@ -299,6 +299,10 @@
     {"id": "riverglass/call-center-faq/v1#9", "text": "Three wrong PIN entries block a debit card until the next calendar day.", "duplicate_of": "riverglass/card-controls/v1#4"},
     {"id": "riverglass/call-center-faq/v1#10", "text": "If a service complaint has no resolution after five business days, assign it to the service lead. Do not tell the member a complaint is resolved before the owner records an outcome.", "duplicate_of": "riverglass/complaints/v1#2"},
     {"id": "riverglass/call-center-faq/v1#11", "text": "A mortgage for a first home needs a down payment of at least 10 percent. For a second home the minimum is 20 percent.", "duplicate_of": "riverglass/mortgage/v1#1"},
-    {"id": "riverglass/call-center-faq/v1#12", "text": "A Youth Savings account is opened by a parent or legal guardian for a child younger than 13. The child does not need to be present.", "duplicate_of": "riverglass/youth-savings/v1#1"}
+    {"id": "riverglass/call-center-faq/v1#12", "text": "A Youth Savings account is opened by a parent or legal guardian for a child younger than 13. The child does not need to be present.", "duplicate_of": "riverglass/youth-savings/v1#1"},
+    {"id": "riverglass/compliance-review/v1#1", "text": "Open a compliance review when a member splits one cash sum into several deposits within three days.", "allowed_roles": ["compliance"]},
+    {"id": "riverglass/compliance-review/v1#2", "text": "Never tell the member that a compliance review is open. Say only that the transaction is still being processed.", "allowed_roles": ["compliance"]},
+    {"id": "riverglass/fee-waivers/v1#1", "text": "A branch manager can waive up to 100 dollars in fees for one member per calendar year.", "allowed_roles": ["branch-manager"]},
+    {"id": "riverglass/fee-waivers/v1#2", "text": "A larger waiver needs written approval from the regional office before the fee is returned.", "allowed_roles": ["branch-manager"]}
   ]
 }

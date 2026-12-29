@@ -59,6 +59,44 @@ curl -H "Authorization: Bearer $POLICY_EDITOR_KEY" -F files=@policy.txt http://1
 All editors share one key, and uploads are not tied to a person or approved by a second
 one. A real deployment needs the company login, named document owners and an approval step.
 
+## Documents for one role
+
+A passage can name the roles that may see it:
+
+```json
+{"id": "fee-waivers/v1#1", "text": "A branch manager can waive up to 100 dollars.", "allowed_roles": ["branch-manager"]}
+```
+
+Without `allowed_roles` everyone sees it. Give each role a key of at least 16 characters,
+for example in the ignored `.env` file, and restart:
+
+```sh
+echo "POLICY_ROLE_KEYS=compliance=$(openssl rand -hex 16),branch-manager=$(openssl rand -hex 16)" >> .env
+docker compose up --build --wait --wait-timeout 900
+```
+
+The page then shows "Role access", which asks for the key. The browser forgets it when the
+page is reloaded. In the API, send it as `Authorization: Bearer KEY` to `/api/library`,
+`/api/ask` or `/v1/answers`. An unknown key returns HTTP 401.
+
+The bundled corpus has two such documents. Ask *How much can a branch manager waive in
+fees for one member per calendar year?* with and without the `branch-manager` key.
+
+- The server takes the role from the key, never from the question or the model.
+- The search itself filters by role, in the same step as the dates. A limited passage
+  reaches neither the reranker nor the answer model.
+- The library list leaves out limited documents, and the refusal is the same whether a
+  limited rule exists or not.
+
+What this does not cover:
+
+- A key stands for a role, not for a person. A real deployment takes the role from the
+  company login and logs who asked.
+- Uploaded files have no roles. Everyone can read them, and an upload replaces the whole
+  library, limited documents included.
+- Langfuse stores questions and source IDs of all roles. Limit access to it.
+- Someone with access to the server, its volumes or Qdrant can read every passage.
+
 ## Personal data in questions
 
 The API refuses a question that seems to contain an email address, a number of nine

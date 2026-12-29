@@ -2,7 +2,7 @@
 
 const $ = (id) => document.getElementById(id);
 const state = {
-  revision: null, demo: false, asking: false, uploading: false, jobId: null,
+  roleKey: "", revision: null, demo: false, asking: false, uploading: false, jobId: null,
   askSequence: 0, librarySequence: 0
 };
 const names = {
@@ -81,6 +81,8 @@ function renderLibrary(data) {
   state.revision = data.revision;
   state.demo = Boolean(data.demo);
   $("editor").hidden = !data.uploads;
+  $("access").hidden = !data.role_access;
+  $("access-role").textContent = data.role || "everyone";
   $("library-mode").textContent = state.demo ? "Demo library" : "Uploaded library";
   $("doc-count").textContent = data.documents.length + (data.documents.length === 1 ? " document" : " documents");
   const count = data.documents.reduce((sum, doc) => sum + (Number(doc.chunks) || 0), 0);
@@ -116,9 +118,43 @@ async function request(url, options) {
   return body;
 }
 
+function roleHeaders() {
+  return state.roleKey ? { Authorization: "Bearer " + state.roleKey } : {};
+}
+
+async function changeRole(event) {
+  event.preventDefault();
+  const key = $("access-key").value;
+  $("access-key").value = "";
+  $("access-error").hidden = true;
+  let problem = "";
+  // Hide what the previous role could see before anything else happens.
+  invalidateAnswers();
+  $("document-list").replaceChildren(element("li", "empty-library", "Loading documents…"));
+  // A header can carry only these characters.
+  state.roleKey = /^[\x21-\x7e]*$/.test(key) ? key : "";
+  if (state.roleKey !== key) problem = "Check the access key. You now see the public rules.";
+  const applied = state.roleKey;
+  try {
+    await refreshLibrary();
+  } catch (error) {
+    if (state.roleKey !== applied) return;
+    if (error.status !== 401) {
+      $("access-error").textContent = "Could not load the library. Please try again.";
+      $("access-error").hidden = false;
+      return;
+    }
+    state.roleKey = "";
+    problem = "Unknown access key. You now see the public rules.";
+    await refreshLibrary().catch(() => {});
+  }
+  $("access-error").textContent = problem;
+  $("access-error").hidden = !problem;
+}
+
 async function refreshLibrary() {
   const sequence = ++state.librarySequence;
-  const data = await request("/api/library");
+  const data = await request("/api/library", { headers: roleHeaders() });
   if (sequence === state.librarySequence) {
     renderLibrary(data);
     if (typeof data.job_id === "string" && !state.jobId) startJob(data.job_id);
@@ -253,7 +289,7 @@ async function askQuestion(event) {
   try {
     const data = await request("/api/ask", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...roleHeaders() },
       body: JSON.stringify({ question, revision })
     });
     if (sequence !== state.askSequence || revision !== state.revision) return;
@@ -338,6 +374,7 @@ async function uploadFiles(fileList) {
 }
 
 $("ask-form").addEventListener("submit", askQuestion);
+$("access-form").addEventListener("submit", changeRole);
 $("question").addEventListener("keydown", (event) => {
   if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
     event.preventDefault();

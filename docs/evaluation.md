@@ -10,6 +10,10 @@ purpose:
 - similar rules for similar products, such as savings and deposits
 - meeting notes, template letters and empty pages
 
+Four more passages are [limited to a role](usage.md#documents-for-one-role). The evaluation
+asks without a role and leaves them out. The Compose test checks that they reach only
+their roles.
+
 Sixty development and four held-out questions have no answer in the documents. Most
 ask for a detail that a similar rule leaves out, or that only another product has.
 Labels name the original passage, and a verbatim copy counts as the original.

@@ -162,7 +162,7 @@ class CitedAnswerTests(unittest.TestCase):
         result = qa.answer("What changed?", include_rankings=True)
         self.assertEqual(result["dense_top_five"], ["0", "1", "2", "3", "4"])
         self.assertEqual(result["reranked_top_five"], ["19", "18", "17", "16", "15"])
-        qa.search.search.assert_called_once_with("What changed?", k=20)
+        qa.search.search.assert_called_once_with("What changed?", k=20, role=None)
         passages = qa.model.complete.call_args.args[1]["sentences"]
         self.assertEqual([p["text"] for p in passages], [f"Passage {i}" for i in range(19, 14, -1)])
 

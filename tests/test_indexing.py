@@ -275,7 +275,7 @@ class AsyncIndexTests(unittest.TestCase):
         wait_for(lambda: self.job(job)["status"] == "ready")
         current = self.client.get("/api/library").json()
         self.assertNotIn("job_id", current)
-        self.assertEqual(current, {**self.job(job)["library"], "uploads": True})
+        self.assertEqual(current, {**self.job(job)["library"], "uploads": True, "role_access": False})
         self.assertNotEqual(current["revision"], initial["revision"])
         self.assertEqual(self.client.post("/api/ask", json={
             "question": "library?", "revision": initial["revision"]}).status_code, 409)
