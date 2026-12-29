@@ -19,6 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import Headers, UploadFile
 
+from policy_copilot.access import EVERYONE, ROLE
 from policy_copilot.model_answers import CORPUS, ContextLimitError, PolicyQA
 from policy_copilot.indexing import IndexJobs, redis_client
 from policy_copilot.personal_data import find_personal_data
@@ -33,12 +34,45 @@ WEB = Path(__file__).parent / "web"
 LOCAL_HOST = re.compile(r"(?:localhost|127\.0\.0\.1|\[::1\])(?::[0-9]{1,5})?", re.I)
 
 
+def check_key(name, key):
+    if len(key) < 16 or not key.isascii() or not key.isprintable() or " " in key:
+        raise ValueError(f"{name} needs at least 16 ASCII characters without spaces")
+
+
 def editor_key():
     """Return the key that lets an editor replace the library, or None when nobody may."""
     key = os.environ.get("POLICY_EDITOR_KEY", "")
-    if key and (len(key) < 16 or not key.isascii() or not key.isprintable() or " " in key):
-        raise ValueError("POLICY_EDITOR_KEY needs at least 16 ASCII characters without spaces")
+    if key:
+        check_key("POLICY_EDITOR_KEY", key)
     return key or None
+
+
+def role_keys():
+    """Read POLICY_ROLE_KEYS, such as "compliance=KEY,branch-manager=KEY", as {key: role}."""
+    keys = {}
+    for entry in filter(None, os.environ.get("POLICY_ROLE_KEYS", "").split(",")):
+        role, _, key = entry.strip().partition("=")
+        if not ROLE.fullmatch(role) or role == EVERYONE:
+            raise ValueError("POLICY_ROLE_KEYS needs role=key pairs separated by commas")
+        check_key("Every key in POLICY_ROLE_KEYS", key)
+        if key in keys or key == editor_key():
+            raise ValueError("Every role and the editor need different keys")
+        keys[key] = role
+    return keys
+
+
+def caller_role(request):
+    """Return the role behind the access key, or None without a key. The question cannot set it."""
+    header = request.headers.get("authorization")
+    if header is None:
+        return None
+    scheme, _, given = header.partition(" ")
+    if scheme.lower() == "bearer":
+        for key, role in request.state.role_keys.items():
+            if compare_digest(given.encode(), key.encode()):
+                return role
+    # A wrong key must not look like an answer from the public rules.
+    raise HTTPException(401, "Unknown access key", headers={"WWW-Authenticate": "Bearer"})
 
 
 def refuse_reader(key, headers):
@@ -165,12 +199,14 @@ class LibraryDescription(BaseModel):
     revision: str
     demo: bool
     uploads: bool
+    role: str | None = None
+    role_access: bool = False
     job_id: str | None = None
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    key = editor_key()
+    key, roles = editor_key(), role_keys()
     path = Path(os.environ.get("POLICY_CORPUS", CORPUS))
     passages = json.loads(path.read_text(encoding="utf-8"))["passages"]
     if not passages:
@@ -182,7 +218,7 @@ async def lifespan(app: FastAPI):
     jobs = IndexJobs(redis_client(url)) if url else None
     try:
         yield {"qa": qa, "slot": Lock(), "library": library, "jobs": jobs,
-               "upload_slot": Lock() if jobs else None, "editor_key": key}
+               "upload_slot": Lock() if jobs else None, "editor_key": key, "role_keys": roles}
     finally:
         if jobs is not None:
             await run_in_threadpool(jobs.close)
@@ -225,10 +261,11 @@ async def health(request: Request):
           responses={503: {"description": "Model unavailable or busy. Retry later."}})
 def answer(payload: Question, request: Request):
     """Ask a question about the corpus loaded at startup."""
+    role = caller_role(request)
     refuse_personal_data(payload.question)
     acquire_slot(request)
     try:
-        return request.state.qa.answer(payload.question)
+        return request.state.qa.answer(payload.question, role=role)
     except ContextLimitError as error:
         raise HTTPException(422, "Question and evidence exceed the model context") from error
     except Exception as error:
@@ -240,9 +277,12 @@ def answer(payload: Question, request: Request):
 
 @app.get("/api/library", response_model=LibraryDescription, response_model_exclude_none=True)
 def get_library(request: Request):
+    role = caller_role(request)
     jobs = request.state.jobs
-    library = jobs.describe(request.state.library) if jobs else request.state.library["current"].describe()
-    return {**library, "uploads": request.state.editor_key is not None}
+    library = (jobs.describe(request.state.library, role) if jobs
+               else request.state.library["current"].describe(role))
+    return {**library, "uploads": request.state.editor_key is not None,
+            "role": role, "role_access": bool(request.state.role_keys)}
 
 
 @app.get("/api/jobs/{job_id}")
@@ -297,7 +337,7 @@ async def replace_library(request: Request):
             log_failure(logger, "Unable to index an upload", error)
             raise HTTPException(500, "Unable to index the supplied documents") from error
         request.state.library["current"] = candidate
-        return {**candidate.describe(), "uploads": True}
+        return {**candidate.describe(), "uploads": True, "role_access": bool(request.state.role_keys)}
     finally:
         if jobs is None:
             request.state.slot.release()
@@ -305,6 +345,7 @@ async def replace_library(request: Request):
 
 @app.post("/api/ask", response_model=WebAnswer)
 def web_ask(payload: WebQuestion, request: Request):
+    role = caller_role(request)
     refuse_personal_data(payload.question)
     acquire_slot(request)
     try:
@@ -312,7 +353,7 @@ def web_ask(payload: WebQuestion, request: Request):
         if payload.revision != library.revision:
             raise HTTPException(409, "Library changed. Refresh and try again.")
         try:
-            result = library.qa.answer(payload.question, include_evidence=True)
+            result = library.qa.answer(payload.question, role=role, include_evidence=True)
         except ContextLimitError as error:
             raise HTTPException(422, "Question and evidence exceed the model context") from error
         except Exception as error:

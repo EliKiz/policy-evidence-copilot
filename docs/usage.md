@@ -23,7 +23,7 @@ The `POST /v1/answers` endpoint always uses the startup corpus.
 
 This is a local demo without user accounts. Keep the published port
 on loopback and use synthetic documents. Anyone with access to the service
-can view the active library and its excerpts. Uploads are limited to 10 files
+can view the active library and its excerpts, except passages limited to a role. Uploads are limited to 10 files
 of 5 MiB each and 2,000 passages per library. Scanned PDFs require OCR before
 upload. When running Uvicorn directly, install `requirements/pdf.txt` to
 enable PDF uploads.
@@ -58,6 +58,45 @@ curl -H "Authorization: Bearer $POLICY_EDITOR_KEY" -F files=@policy.txt http://1
 
 All editors share one key, and uploads are not tied to a person or approved by a second
 one. A real deployment needs the company login, named document owners and an approval step.
+
+## Documents for one role
+
+A passage can name the roles that may see it:
+
+```json
+{"id": "fee-waivers/v1#1", "text": "A branch manager can waive up to 100 dollars.", "allowed_roles": ["branch-manager"]}
+```
+
+Without `allowed_roles` everyone sees it. Give each role a key of at least 16 characters,
+for example in the ignored `.env` file, and restart:
+
+```sh
+echo "POLICY_ROLE_KEYS=compliance=$(openssl rand -hex 16),branch-manager=$(openssl rand -hex 16)" >> .env
+docker compose up --build --wait --wait-timeout 900
+```
+
+The page then shows "Role access", which asks for the key. The browser forgets it when the
+page is reloaded. In the API, send it as `Authorization: Bearer KEY` to `/api/library`,
+`/api/ask` or `/v1/answers`. An unknown key returns HTTP 401.
+
+The bundled corpus has two such documents. Ask *How much can a branch manager waive in
+fees for one member per calendar year?* with and without the `branch-manager` key.
+
+- The server takes the role from the key, never from the question or the model.
+- The search itself filters by role, in the same step as the dates. A limited passage
+  reaches neither the reranker nor the answer model.
+- The library list leaves out limited documents, and the refusal is the same whether a
+  limited rule exists or not.
+
+What this does not cover:
+
+- A key stands for a role, not for a person. A real deployment takes the role from the
+  company login and logs who asked.
+- Uploaded files have no roles. Everyone can read them, and an upload replaces the whole
+  library on the page, limited documents included. `/v1/answers` keeps the startup corpus
+  with its roles.
+- Langfuse stores questions and source IDs of all roles. Limit access to it.
+- Someone with access to the server, its volumes or Qdrant can read every passage.
 
 ## Personal data in questions
 
@@ -258,7 +297,8 @@ curl -H 'Content-Type: application/json' http://127.0.0.1:8000/v1/answers \
 To use [local files](#ask-about-local-files), run ingestion first and set
 `POLICY_CORPUS=.rag-cache/local-corpus.json` in the server environment.
 Restart after updating the corpus. Keep this unauthenticated demo on
-loopback. Anyone with access can read excerpts from the configured corpus.
+loopback. Anyone with access can read excerpts from the configured corpus,
+except passages limited to a role.
 
 For offline API tests, install `requirements/api-test.txt` (includes HTTPX
 for the in-process test client) and run

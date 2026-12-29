@@ -29,6 +29,7 @@ jobs:
     timeout-minutes: 35
     env:
       POLICY_EDITOR_KEY: throwaway-ci-editor-key
+      POLICY_ROLE_KEYS: compliance=throwaway-ci-compliance-key,branch-manager=throwaway-ci-manager-key
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

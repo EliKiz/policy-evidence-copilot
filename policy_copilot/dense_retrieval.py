@@ -6,6 +6,7 @@ import math
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
+from policy_copilot.access import allowed_roles, visible
 from policy_copilot.lexical import Hit
 from policy_copilot.validity import today, validity
 
@@ -56,6 +57,7 @@ class DenseRetriever:
         if len({source for source, _ in self.documents}) != len(self.documents):
             raise ValueError("Duplicate source IDs")
         self.validity = [validity(document) for document in documents]
+        self.roles = [allowed_roles(document) for document in documents]
         self.index = None
         self.encoder = encoder
         self.metadata = {**encoder.identity, "dimensions": encoder.dimensions}
@@ -69,6 +71,7 @@ class DenseRetriever:
         if len({source for source, _ in instance.documents}) != len(instance.documents):
             raise ValueError("Duplicate source IDs")
         instance.validity = [validity(document) for document in documents]
+        instance.roles = [allowed_roles(document) for document in documents]
         instance.encoder = encoder
         instance.metadata = {**encoder.identity, "dimensions": encoder.dimensions}
         instance.index = None
@@ -106,21 +109,22 @@ class DenseRetriever:
                     temporary.unlink(missing_ok=True)
         return vectors
 
-    def search(self, question, k=5):
+    def search(self, question, k=5, role=None):
         if isinstance(k, bool) or not isinstance(k, int) or k < 1:
             raise ValueError("k must be a positive integer")
         if not self.documents or not question.strip():
             return []
         backend = self.index if self.index is not None else self
-        return backend.search_vector(self.encode_query(question), k)
+        return backend.search_vector(self.encode_query(question), k, role)
 
     def encode_query(self, question):
         return unit_vectors(self.encoder.encode([question]), 1, self.encoder.dimensions)[0]
 
-    def search_vector(self, query, k):
+    def search_vector(self, query, k, role=None):
         hits, day = [], today()
-        for (source, text), vector, (start, end) in zip(self.documents, self.vectors, self.validity, strict=True):
-            if not start <= day <= end:
+        for (source, text), vector, (start, end), roles in zip(
+                self.documents, self.vectors, self.validity, self.roles, strict=True):
+            if not start <= day <= end or not visible(roles, role):
                 continue
             similarity = math.fsum(a * b for a, b in zip(query, vector, strict=True))
             hits.append(Hit(source, text, max(-1.0, min(1.0, similarity))))

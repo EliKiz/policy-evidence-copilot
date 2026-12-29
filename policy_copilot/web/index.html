@@ -65,6 +65,16 @@
         </button>
         <p class="upload-note">Uploading replaces the library for everyone.</p>
         </details>
+        <details id="access" class="editor" hidden>
+        <summary>Role access: <span id="access-role">everyone</span></summary>
+        <form id="access-form">
+          <label for="access-key">Access key</label>
+          <input id="access-key" type="password" autocomplete="off" spellcheck="false">
+          <button class="access-button" type="submit">Apply</button>
+        </form>
+        <p class="upload-note">A key adds the rules for one role. Leave it empty for the public rules.</p>
+        </details>
+        <div class="inline-alert" id="access-error" role="alert" hidden></div>
         <div id="indexing-status" class="indexing-status" data-testid="indexing-status" role="status" aria-live="polite" hidden></div>
         <div class="inline-alert" id="library-error" role="alert" hidden></div>
         <div class="list-heading"><h3>In this library</h3><span id="chunk-count"></span></div>

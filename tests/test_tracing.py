@@ -75,7 +75,7 @@ def fields(span):
 def pipeline(outputs):
     qa = PolicyQA.__new__(PolicyQA)
     hit = Hit("hours.txt#L1-C0", SECRET_TEXT, 1.0)
-    qa.search = SimpleNamespace(search=lambda question, k: [hit])
+    qa.search = SimpleNamespace(search=lambda question, k, role: [hit])
     qa.reranker = None
     qa.model = Mock()
     qa.model.complete.side_effect = outputs

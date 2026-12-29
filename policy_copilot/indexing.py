@@ -254,9 +254,9 @@ class IndexJobs:
                     self.jobs[job] = {"status": "failed", "detail": detail}
                     self.pending = None
 
-    def describe(self, library):
+    def describe(self, library, role=None):
         with self.lock:
-            result = library["current"].describe()
+            result = library["current"].describe(role)
             if self.pending:
                 result["job_id"] = self.pending
             return result

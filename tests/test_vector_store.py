@@ -16,7 +16,8 @@ class VectorStoreTests(unittest.TestCase):
                                {"points": []}]
         dense.index = QdrantIndex(dense)
         self.assertEqual(request.call_args.args[1]["points"][1], {
-            "id": 1, "vector": (0, 1), "payload": {"valid_from": "1900-01-01", "valid_to": "9999-12-31"}})
+            "id": 1, "vector": (0, 1), "payload": {
+                "valid_from": "1900-01-01", "valid_to": "9999-12-31", "allowed_roles": ("everyone",)}})
         hit, = dense.search("question", k=1)
         self.assertEqual((hit.source, hit.text), ("b", "second"))
         self.assertTrue(request.call_args.args[1]["params"]["exact"])
@@ -36,7 +37,8 @@ class VectorStoreTests(unittest.TestCase):
         self.assertEqual([hit.source for hit in dense.search("question", k=5)], ["new"])
         self.assertEqual(request.call_args.args[1]["filter"], {"must": [
             {"key": "valid_from", "range": {"lte": "2026-06-01"}},
-            {"key": "valid_to", "range": {"gte": "2026-06-01"}}]})
+            {"key": "valid_to", "range": {"gte": "2026-06-01"}},
+            {"key": "allowed_roles", "match": {"any": ["everyone"]}}]})
 
     @patch("policy_copilot.vector_store.today", return_value="2024-12-31")
     @patch("policy_copilot.vector_store.request")

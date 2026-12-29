@@ -54,7 +54,7 @@ class AnswerAPITests(unittest.TestCase):
             self.assertEqual(response.status_code, 200)
             self.assertEqual(response.json(), expected)
         self.factory.assert_called_once_with(self.passages)
-        self.infer.assert_called_with("When?")
+        self.infer.assert_called_with("When?", role=None)
 
     def test_refusal_and_failed_verification_remain_distinct(self):
         for reason in ("model_reported_unknown", "support_check_rejected", "invalid_model_output"):
@@ -94,7 +94,7 @@ class AnswerAPITests(unittest.TestCase):
     def test_busy_worker_rejects_an_overlap_and_keeps_health_responsive(self):
         entered, release = Event(), Event()
 
-        def slow_answer(question):
+        def slow_answer(question, role):
             entered.set()
             if not release.wait(timeout=10):
                 raise TimeoutError

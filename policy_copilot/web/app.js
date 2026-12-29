@@ -2,8 +2,8 @@
 
 const $ = (id) => document.getElementById(id);
 const state = {
-  revision: null, demo: false, asking: false, uploading: false, jobId: null,
-  askSequence: 0, librarySequence: 0
+  roleKey: "", revision: null, demo: false, asking: false, uploading: false, jobId: null,
+  roleSequence: 0, askSequence: 0, librarySequence: 0
 };
 const names = {
   access: "Account access", accounts: "Accounts", address: "Address changes",
@@ -81,6 +81,8 @@ function renderLibrary(data) {
   state.revision = data.revision;
   state.demo = Boolean(data.demo);
   $("editor").hidden = !data.uploads;
+  $("access").hidden = !data.role_access;
+  $("access-role").textContent = data.role || "everyone";
   $("library-mode").textContent = state.demo ? "Demo library" : "Uploaded library";
   $("doc-count").textContent = data.documents.length + (data.documents.length === 1 ? " document" : " documents");
   const count = data.documents.reduce((sum, doc) => sum + (Number(doc.chunks) || 0), 0);
@@ -116,9 +118,51 @@ async function request(url, options) {
   return body;
 }
 
+function roleHeaders() {
+  return state.roleKey ? { Authorization: "Bearer " + state.roleKey } : {};
+}
+
+async function changeRole(event) {
+  event.preventDefault();
+  const key = $("access-key").value;
+  const sequence = ++state.roleSequence;
+  const problem = (text) => {
+    $("access-error").textContent = text;
+    $("access-error").hidden = !text;
+  };
+  $("access-key").value = "";
+  problem("");
+  // Hide what the previous role could see before anything else happens.
+  invalidateAnswers();
+  $("access-role").textContent = "loading";
+  $("doc-count").textContent = "—";
+  $("chunk-count").textContent = "";
+  $("document-list").replaceChildren(element("li", "empty-library", "Loading documents…"));
+  // A header can carry only these characters.
+  state.roleKey = /^[\x21-\x7e]*$/.test(key) ? key : "";
+  let message = state.roleKey === key ? "" : "Check the access key. You now see the public rules.";
+  try {
+    try {
+      await refreshLibrary();
+    } catch (error) {
+      if (sequence !== state.roleSequence || error.status !== 401) throw error;
+      state.roleKey = "";
+      message = "Unknown access key. You now see the public rules.";
+      await refreshLibrary();
+    }
+  } catch {
+    message = "Could not load the library. Please try again.";
+    if (sequence === state.roleSequence) {
+      $("access-role").textContent = "unknown";
+      $("document-list").replaceChildren();
+    }
+  }
+  if (sequence === state.roleSequence) problem(message);
+}
+
 async function refreshLibrary() {
   const sequence = ++state.librarySequence;
-  const data = await request("/api/library");
+  const data = await request("/api/library", { headers: roleHeaders() });
   if (sequence === state.librarySequence) {
     renderLibrary(data);
     if (typeof data.job_id === "string" && !state.jobId) startJob(data.job_id);
@@ -253,7 +297,7 @@ async function askQuestion(event) {
   try {
     const data = await request("/api/ask", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...roleHeaders() },
       body: JSON.stringify({ question, revision })
     });
     if (sequence !== state.askSequence || revision !== state.revision) return;
@@ -318,7 +362,8 @@ async function uploadFiles(fileList) {
     } else {
       // Invalidate any older library request before applying a synchronous upload.
       state.librarySequence++;
-      renderLibrary(data);
+      // Uploaded files are public, but the caller keeps the role.
+      renderLibrary({ ...data, role: state.roleKey && $("access-role").textContent });
       invalidateAnswers();
       $("question").value = "";
       indexingStatus("Indexing complete. The new library is ready.", "complete");
@@ -338,6 +383,7 @@ async function uploadFiles(fileList) {
 }
 
 $("ask-form").addEventListener("submit", askQuestion);
+$("access-form").addEventListener("submit", changeRole);
 $("question").addEventListener("keydown", (event) => {
   if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
     event.preventDefault();

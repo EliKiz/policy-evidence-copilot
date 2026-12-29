@@ -12,6 +12,7 @@ from urllib.parse import quote, unquote
 from unicodedata import normalize
 from uuid import uuid4
 
+from policy_copilot.access import EVERYONE, allowed_roles, visible
 from policy_copilot.ingest import chunks
 
 MAX_FILES = 10
@@ -42,8 +43,13 @@ class Library:
     revision: str
     demo: bool
 
-    def describe(self):
-        return {"documents": self.documents, "revision": self.revision, "demo": self.demo}
+    def describe(self, role=None):
+        """List only the documents this role may see. Even a name can say too much."""
+        counts = Counter()
+        for document in self.documents:
+            if visible(document.get("allowed_roles", (EVERYONE,)), role):
+                counts[document["name"]] += document["chunks"]
+        return {"documents": [{"name": name, "chunks": count} for name, count in counts.items()], "revision": self.revision, "demo": self.demo}
 
 
 def snapshot_path():
@@ -93,8 +99,9 @@ def initial_library(qa, passages, demo):
         passages = restore_passages(path)
         qa = qa.with_passages(passages)
         demo = False
-    counts = Counter(unquote(p["id"].split("#", 1)[0]) for p in passages)
-    return Library(qa, [{"name": name, "chunks": count} for name, count in counts.items()],
+    counts = Counter((unquote(p["id"].split("#", 1)[0]), allowed_roles(p)) for p in passages)
+    return Library(qa, [{"name": name, "chunks": count, "allowed_roles": roles}
+                        for (name, roles), count in counts.items()],
                    uuid4().hex, demo)
 
 

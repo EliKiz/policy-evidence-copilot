@@ -114,6 +114,24 @@ def main():
         screenshot(page, "mobile-answer")
         page.set_viewport_size(DESKTOP)
 
+        # An answer and the documents of one role must disappear when the role changes.
+        keys = dict(entry.split("=", 1) for entry in os.environ["POLICY_ROLE_KEYS"].split(","))
+        documents, role = page.locator("#document-list"), page.locator("#access-role")
+        expect(documents).not_to_contain_text("Fee waivers")
+        page.locator("#access summary").click()
+        page.locator("#access-key").fill(keys["branch-manager"])
+        page.get_by_role("button", name="Apply").click()
+        expect(role).to_have_text("branch-manager")
+        expect(documents).to_contain_text("Fee waivers")
+        expect(page.get_by_test_id("answer-text")).to_be_hidden()
+        check_width(page)
+        screenshot(page, "desktop-role")
+        page.locator("#access-key").fill("unknown-key-1234567")
+        page.get_by_role("button", name="Apply").click()
+        expect(page.locator("#access-error")).to_contain_text("Unknown access key")
+        expect(role).to_have_text("everyone")
+        expect(documents).not_to_contain_text("Fee waivers")
+
         # Hold the worker to make the queued state and old-library availability deterministic.
         previous = library()
         expect(page.locator("#dropzone")).to_be_hidden()

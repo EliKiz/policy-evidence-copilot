@@ -5,6 +5,7 @@ from dataclasses import dataclass
 import math
 import re
 
+from policy_copilot.access import allowed_roles, visible
 from policy_copilot.validity import today, validity
 
 
@@ -24,6 +25,8 @@ class Retriever:
         ids = [d["id"] for d in documents]
         if len(ids) != len(set(ids)):
             raise ValueError("Duplicate source IDs")
+        # This baseline knows no callers, so it leaves out every passage limited to a role.
+        documents = [d for d in documents if visible(allowed_roles(d), None)]
         self.documents = documents
         self.validity = [validity(d) for d in documents]
         self.terms = [Counter(tokens(d["text"])) for d in documents]
