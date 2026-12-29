@@ -105,6 +105,10 @@ textarea::placeholder { color: #65738c; opacity: 1; }
 .composer-hint { justify-content: space-between; gap: 8px; color: var(--muted); font-size: 11px; margin: 7px 2px 0; }
 footer { justify-content: space-between; color: #536580; font-size: 11px; padding: 15px 4px 0; }
 .inline-alert { border: 1px solid #e8a7a9; border-radius: 12px; color: #842f37; background: #fff0f1; padding: 10px 12px; font-size: 13px; line-height: 1.45; margin-top: 10px; overflow-wrap: anywhere; }
+.rating { margin-top: 18px; font-size: 13px; color: var(--muted); }
+.rating-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+.rating-row[hidden] { display: none; }
+.rating button[aria-pressed="true"] { background: #dce7ff; border-color: var(--blue); }
 .answer-kicker { color: #50638a; font-size: 10px; text-transform: uppercase; font-weight: 750; letter-spacing: .14em; margin-bottom: 5px; }
 .asked-question { background: rgba(224,233,255,.72); border: 1px solid rgba(255,255,255,.9); padding: 13px 15px; border-radius: 16px; margin-bottom: 17px; font-weight: 620; overflow-wrap: anywhere; line-height: 1.4; }
 .answer-header { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; flex-wrap: wrap; }

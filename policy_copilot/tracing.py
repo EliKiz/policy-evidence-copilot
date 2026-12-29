@@ -75,5 +75,5 @@ def session(name):
     return propagate_attributes(session_id=name)
 
 
-def score(trace_id, name, passed):
-    client().create_score(trace_id=trace_id, name=name, value=int(passed), data_type="BOOLEAN")
+def score(trace_id, name, passed, **fields):
+    client().create_score(trace_id=trace_id, name=name, value=int(passed), data_type="BOOLEAN", **fields)

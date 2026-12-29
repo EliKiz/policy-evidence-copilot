@@ -328,6 +328,16 @@ An evaluation run becomes one session. Each answerable question gets the score
 `complete answer` and each unanswerable one `correct refusal`, counted as in the
 quality gate. Compare the averages of two sessions to compare two models.
 
+On the page, "Was this helpful?" appears below each answer while Langfuse is on. The rating
+becomes the score `helpful to the reader` on the trace of that answer, with one of four
+fixed reasons as its comment. There is no free text, because people would write customer
+details there. A second click replaces the first. After a restart, or 1,000 newer answers,
+an answer can no longer be rated.
+
+To find weak spots, filter the traces by this score at 0. Check each one, then add the real
+mistakes as labeled development questions. Do not use the share of "Yes" as a measure of
+correctness: a reader may like a confident answer without knowing that it is wrong.
+
 The API and the command line send traces with the same variables. For the Compose API
 on a Mac or Windows, use `http://host.docker.internal:3000` as the address.
 
