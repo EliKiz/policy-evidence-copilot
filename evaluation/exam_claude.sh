@@ -6,10 +6,12 @@ cd "$(dirname "$0")/.."
 : "${POLICY_EXAM_FILE:?Name the exam file in POLICY_EXAM_FILE}"
 
 if [[ -z "${CLAUDE_CODE_OAUTH_TOKEN:-}" ]]; then
-  read -rsp "Token from 'claude setup-token' (hidden): " CLAUDE_CODE_OAUTH_TOKEN
-  # A token copied from a narrow terminal has line breaks. Left unread, the rest would go to the shell and its history.
-  while IFS= read -rs -t 1 rest || [[ -n "$rest" ]]; do
-    CLAUDE_CODE_OAUTH_TOKEN+=$rest
+  # Until an empty line: a token copied from a narrow terminal has line breaks.
+  # Left unread, the rest would go to the shell and its history.
+  printf "Paste the token from 'claude setup-token' (hidden) and press Enter twice: "
+  CLAUDE_CODE_OAUTH_TOKEN=
+  while IFS= read -rs line && [[ -n "$line" ]]; do
+    CLAUDE_CODE_OAUTH_TOKEN+=$line
   done
   echo
 fi

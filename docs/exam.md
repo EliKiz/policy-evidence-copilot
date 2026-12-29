@@ -98,7 +98,7 @@ Claude Haiku answers the same exam on a Claude subscription. Create a token with
 POLICY_EXAM_FILE=~/exam/exam.json bash evaluation/exam_claude.sh --runs 3
 ```
 
-The script asks for the token without showing it, and does not save it. Search runs in a container
+The script asks for the token without showing it, and does not save it. Paste it and press Enter twice. Search runs in a container
 without the token. The container with the token has no Python packages, a read-only disk and
 no session history. No question or answer is saved. Three runs show how much the answers vary.
 Do not let a coding agent work on this computer during the exam: it could look into the containers.
