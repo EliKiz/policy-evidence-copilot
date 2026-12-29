@@ -132,6 +132,28 @@ result improves, tighten its limit in `evaluation/coverage.py` or
 `evaluation/retrieval.py`. Do not loosen a limit to make a pull request pass. The false answer limit went
 from 1 of 20 to 9 of 60 when 40 questions were added, not because answers got worse.
 
+### Claude comparison
+
+`Claude comparison` answers the same questions with Claude Haiku 5.5 and writes the
+totals to the run summary. It is not a merge gate: the project ships with Qwen, so
+Qwen stays the model that `Answer quality` checks. No Claude results are recorded
+yet. Claude has no temperature setting, so compare several runs before giving it a limit.
+
+The job is skipped without the `ANTHROPIC_API_KEY` repository secret, and always for
+forks and Dependabot, which get no secrets. To turn it on:
+
+1. In the [Claude Console](https://platform.claude.com/), create a workspace for this
+   project with a low monthly spend limit, and an API key in it. The token of the
+   Claude review is for Claude Code only and does not work here.
+2. Add the key as the Actions secret `ANTHROPIC_API_KEY`.
+
+The job runs code from the pull request with the key, so anyone who can push a branch
+could read it. The spend limit caps the damage. Only the synthetic dataset is sent.
+
+Expect 300 to 600 short calls per run. At $0.10 per million input tokens and $0.50 per
+million output tokens, that is an estimated two to five cents. The summary shows the
+measured tokens.
+
 ## Limits
 
 - The documents and questions were written with an AI model, and the maintainer

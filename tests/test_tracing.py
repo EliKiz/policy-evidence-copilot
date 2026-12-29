@@ -197,7 +197,7 @@ class TracingTests(unittest.TestCase):
                     "citations": [{"source": key, "quote": texts[key]} for key in dict(chosen)]}
 
         class FakeQA:
-            def __init__(self, passages):
+            def __init__(self, passages, model=None):
                 pass
 
             def answer(self, question, **options):
