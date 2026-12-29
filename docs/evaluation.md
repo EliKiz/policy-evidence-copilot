@@ -136,6 +136,29 @@ result improves, tighten its limit in `evaluation/coverage.py` or
 `evaluation/retrieval.py`. Do not loosen a limit to make a pull request pass. The false answer limit went
 from 1 of 20 to 9 of 60 when 40 questions were added, not because answers got worse.
 
+### Claude comparison
+
+After a merge to `master` that affects answers, `Claude comparison` answers the same
+questions with Claude and writes the totals to the run summary. It is not a merge
+gate: the project ships with Qwen, so Qwen stays the model that `Answer quality`
+checks. It does not run on pull requests, because their code could read the API key.
+No Claude results are recorded yet. Claude has no temperature setting, so compare
+several runs before setting limits.
+
+The job is skipped until the maintainer turns it on:
+
+1. In the [Claude Console](https://platform.claude.com/), create a workspace for this
+   project with a low monthly spend limit, and an API key in it. The token of the
+   Claude review is for Claude Code only and does not work here.
+2. In the repository settings, create the environment `claude-answers`, allow only the
+   `master` branch to deploy to it, and add the key to it as the secret
+   `ANTHROPIC_API_KEY`. Do not add it as a repository secret: any branch can read those.
+3. Add the Actions variable `CLAUDE_ANSWER_MODEL` with the value `claude-haiku-5-5`.
+
+Only the synthetic dataset is sent. Expect 300 to 600 short calls per run. At $0.10 per
+million input tokens and $0.50 per million output tokens, that is an estimated two to
+five cents. The summary shows the measured tokens.
+
 ## Limits
 
 - The documents and questions were written with an AI model, and the maintainer
