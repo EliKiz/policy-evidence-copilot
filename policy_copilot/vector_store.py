@@ -3,7 +3,7 @@
 import hashlib
 import json
 import time
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 from policy_copilot.access import EVERYONE, visible
@@ -28,6 +28,11 @@ class QdrantIndex:
         for row in zip(self.documents, dense.vectors, self.validity, self.roles, strict=True):
             digest.update(json.dumps(row).encode())
         self.path = "collections/policy_" + digest.hexdigest()
+        self.vectors, self.dimensions = dense.vectors, dense.encoder.dimensions
+        self.build()
+
+    def build(self):
+        self.ready = False
         for attempt in range(30):
             try:
                 exists = request(self.path + "/exists")["exists"]
@@ -37,26 +42,37 @@ class QdrantIndex:
                     raise
                 time.sleep(1)
         if not exists:
-            request(self.path, {"vectors": {"size": dense.encoder.dimensions,
+            request(self.path, {"vectors": {"size": self.dimensions,
                                             "distance": "Cosine"}}, "PUT")
         # Replay all batches so interrupted uploads cannot leave a partial index.
-        for start in range(0, len(dense.vectors), 128):
-            points = [{"id": i, "vector": dense.vectors[i],
+        for start in range(0, len(self.vectors), 128):
+            points = [{"id": i, "vector": self.vectors[i],
                        "payload": {"valid_from": self.validity[i][0], "valid_to": self.validity[i][1],
                                    "allowed_roles": self.roles[i]}}
-                      for i in range(start, min(start + 128, len(dense.vectors)))]
+                      for i in range(start, min(start + 128, len(self.vectors)))]
             request(self.path + "/points?wait=true", {"points": points}, "PUT")
+        self.ready = True
 
     def search_vector(self, query, k, role=None):
         day = today()
-        result = request(self.path + "/points/query", {
+        body = {
             "query": query, "limit": k, "params": {"exact": True},
             "filter": {"must": [{"key": "valid_from", "range": {"lte": day}},
                                 {"key": "valid_to", "range": {"gte": day}},
                                 {"key": "allowed_roles",
                                  "match": {"any": [EVERYONE] + ([role] if role else [])}}]},
             "with_payload": False, "with_vector": False,
-        }, "POST")
+        }
+        # Qdrant keeps the index in memory and loses it on a restart.
+        if not self.ready:
+            self.build()
+        try:
+            result = request(self.path + "/points/query", body, "POST")
+        except HTTPError as error:
+            if error.code != 404:
+                raise
+            self.build()
+            result = request(self.path + "/points/query", body, "POST")
         hits = [Hit(*self.documents[row["id"]], row["score"]) for row in result["points"]]
         expected = sum(start <= day <= end and visible(roles, role)
                        for (start, end), roles in zip(self.validity, self.roles, strict=True))

@@ -79,6 +79,11 @@ class AnswerAPITests(unittest.TestCase):
             self.assertNotIn(value, response.text)
         self.infer.assert_not_called()
 
+    def test_an_invalid_question_is_not_repeated_back(self):
+        for body in ('{"question": "maria.lopez@example.com %s"}' % ("x" * 1000), '{"question": "\\ud800 card"}'):
+            response = self.client.post("/v1/answers", content=body, headers={"Content-Type": "application/json"})
+            self.assertEqual((response.status_code, response.json()), (422, {"detail": "Invalid request"}))
+
     def test_errors_release_the_slot_without_exposing_internal_details(self):
         self.infer.side_effect = [ContextLimitError("internal"), ValueError("internal"),
                                   withheld("model_reported_unknown")]

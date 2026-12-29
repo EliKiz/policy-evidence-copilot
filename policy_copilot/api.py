@@ -248,10 +248,8 @@ app.add_middleware(LocalBoundary)
 
 @app.exception_handler(RequestValidationError)
 async def validation_error(request: Request, error: RequestValidationError):
-    if request.url.path.startswith("/api/"):
-        return JSONResponse({"detail": "Invalid request"}, status_code=422)
-    from fastapi.exception_handlers import request_validation_exception_handler
-    return await request_validation_exception_handler(request, error)
+    # The default reply repeats the input, which can hold personal data.
+    return JSONResponse({"detail": "Invalid request"}, status_code=422)
 
 
 def acquire_slot(request):

@@ -127,8 +127,10 @@ def answer_from_evidence(question, hits, model, *, diagnose_rejections=False, de
         return withheld("model_reported_unknown")
 
     statements, rendered, sources = [], [], {}
-    for number in dict.fromkeys(selected):
-        hit, sentence = excerpts[number - 1]
+    # Copies of one rule count once, under the best-ranked source. A sentence that two different rules share stays twice.
+    first = {hit.text: hit for hit in reversed(hits)}
+    chosen = (excerpts[number - 1] for number in selected)
+    for hit, sentence in dict.fromkeys((first[hit.text], sentence) for hit, sentence in chosen):
         statements.append({"statement": sentence, "passage": hit.text})
         rendered.append(f"{sentence} [{hit.source}]")
         sources[hit.source] = {"source": hit.source, "quote": hit.text}

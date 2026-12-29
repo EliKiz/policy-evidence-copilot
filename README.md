@@ -1,7 +1,7 @@
 # Policy Evidence Copilot
 
 Ask questions about policy documents and get answers made only of exact quotes,
-each with its source. When the documents do not contain the answer, it says so.
+each with its source. When it finds no answer in the documents, it says so.
 
 ![A question about a misplaced debit card answered with two quoted sentences and their source](docs/images/answer.png)
 
@@ -10,7 +10,12 @@ each with its source. When the documents do not contain the answer, it says so.
 A language model that paraphrases a policy can change its meaning. Here the model
 never writes the answer. It picks sentences from the retrieved passages, the
 application copies them word for word, and a second check decides whether they
-answer the question. If not, the user gets a refusal instead of a guess.
+answer the question. If not, the user gets a refusal.
+
+The quotes are always real, but they can be about the wrong rule. On 9 of 60
+development questions that the documents do not answer, the default model quoted a
+similar rule instead of refusing, for example a car loan rule for a mortgage
+question. Check that the source is about your product.
 
 ## Try it
 
