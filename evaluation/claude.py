@@ -1,4 +1,4 @@
-"""Answer the questions of a saved report with Claude, from the passages found in that run.
+"""Answer the questions of a saved retrieval comparison with Claude, from the passages found there.
 
 For the comparison in CI only. The product never calls Claude.
 """
@@ -71,15 +71,17 @@ class ClaudeCode:
 
 
 class SavedSearch:
-    """Answers from the ranked passages of a report instead of searching again."""
+    """Answers from the ranked passages of a retrieval comparison instead of searching again."""
 
     def __init__(self, passages, report, model):
         self.texts = {passage["id"]: passage["text"] for passage in passages}
-        self.rows = {row["question"]: row for row in report["queries"]}
+        self.found = {
+            before["question"]: {"dense_top_five": before["top_five"], "reranked_top_five": after["top_five"]}
+            for before, after in zip(report["dense"]["queries"], report["dense_reranked"]["queries"], strict=True)}
         self.model = model
 
     def answer(self, question, *, include_rankings, diagnose_rejections):
-        found = {name: self.rows[question][name] for name in ("dense_top_five", "reranked_top_five")}
+        found = self.found[question]
         hits = [Hit(source, self.texts[source], 0.0) for source in found["reranked_top_five"]]
         return {**answer_from_evidence(question, hits, self.model, diagnose_rejections=diagnose_rejections,
                                        dense_first=next(iter(found["dense_top_five"]), None)), **found}
@@ -89,11 +91,11 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("program", help="Path of the Claude Code command")
     parser.add_argument("model")
-    parser.add_argument("report", type=Path, help="Report of evaluation.answers")
+    parser.add_argument("report", type=Path, help="Output of evaluation.retrieval --retriever compare --rerank")
     parser.add_argument("output", type=Path)
     args = parser.parse_args(argv)
     saved = json.loads(args.report.read_text(encoding="utf-8"))
-    corpus, labels = load_dataset(split=saved["split"])
+    corpus, labels = load_dataset(split=saved["dense"]["split"])
     claude = ClaudeCode(args.program, args.model)
     report = evaluate_answers(labels, SavedSearch(corpus["passages"], saved, claude), original_ids(corpus))
     report.update(model={"name": claude.name}, usage=claude.usage, malformed_outputs=claude.malformed)

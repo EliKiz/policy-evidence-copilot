@@ -4,6 +4,7 @@ import argparse
 from datetime import datetime, timezone
 import json
 from pathlib import Path
+import re
 
 from evaluation.coverage import audit
 from evaluation.retrieval import load_dataset, original_ids
@@ -30,6 +31,10 @@ def evaluate_answers(labels, qa, originals):
             "citations_match_all_labels": result["status"] == "answered" and bool(cited) and cited == relevant,
             **({"trace_id": span.trace_id} if span.trace_id else {}),
         })
+    return summarize(labels, rows)
+
+
+def summarize(labels, rows):
     positive = [row for row in rows if row["relevant_ids"]]
     negative = [row for row in rows if not row["relevant_ids"]]
     return {
@@ -45,6 +50,23 @@ def evaluate_answers(labels, qa, originals):
         "unverified_outputs": sum(row["status"] == "unverified" for row in rows),
         "queries": rows,
     }
+
+
+def part(text):
+    match = re.fullmatch(r"([1-9]\d*)/([1-9]\d*)", text)
+    if not match or int(match[1]) > int(match[2]):
+        raise argparse.ArgumentTypeError("Expected a part such as 1/4")
+    return int(match[1]), int(match[2])
+
+
+def join(labels, reports):
+    """Combine the reports of all parts, in the order of the questions. The audit rejects a missing one."""
+    if any((report["model"], report["dataset"], report["split"]) != (model_identity(), labels["version"], labels["split"])
+           for report in reports):
+        raise ValueError("The parts come from different models, datasets or splits")
+    order = {case["id"]: number for number, case in enumerate(labels["queries"])}
+    return summarize(labels, sorted((row for report in reports for row in report["queries"]),
+                                    key=lambda row: order[row["id"]]))
 
 
 def send_scores(report):
@@ -63,16 +85,25 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--split", choices=("development", "held-out"), default="development")
+    parser.add_argument("--part", type=part, help="Ask only one part of the questions, such as 1/4")
+    parser.add_argument("--join", type=Path, nargs="+", metavar="REPORT", help="Combine the reports of all parts instead")
     args = parser.parse_args(argv)
     corpus, labels = load_dataset(split=args.split)
-    qa = PolicyQA(corpus["passages"])
-    with tracing.session(f"{args.split} {datetime.now(timezone.utc):%Y-%m-%d %H:%M:%S}"):
-        report = evaluate_answers(labels, qa, original_ids(corpus))
+    if args.part:
+        number, count = args.part
+        labels["queries"] = labels["queries"][number - 1::count]
+    if args.join:
+        report = join(labels, [json.loads(path.read_text(encoding="utf-8")) for path in args.join])
+    else:
+        qa = PolicyQA(corpus["passages"])
+        with tracing.session(f"{args.split} {datetime.now(timezone.utc):%Y-%m-%d %H:%M:%S}"):
+            report = evaluate_answers(labels, qa, original_ids(corpus))
     output = json.dumps(report, indent=2)
     if args.output:
         args.output.write_text(output + "\n", encoding="utf-8")
     print(output)
-    if tracing.client():
+    # Scores need the complete report, and the parts of a joined one were traced elsewhere.
+    if tracing.client() and not (args.part or args.join):
         send_scores(report)
 
 

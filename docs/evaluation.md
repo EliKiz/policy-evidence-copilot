@@ -131,15 +131,16 @@ processors not measured yet. They are not targets.
 | `Retrieval quality` | More than 1 of 73 questions misses a labeled passage in the reranked top five |
 | `Answer quality` | Fewer than 60 of 73 answers are complete with exact sources, more than 4 displayed answers omit a required sentence, more than 9 of 60 unanswerable questions get an answer, or any output is malformed |
 
-A pull request that changes nothing either check measures passes at once. When a
+`Answer quality` splits the development questions over five machines and joins the parts
+before it checks the limits. A pull request that changes nothing either check measures passes at once. When a
 result improves, tighten its limit in `evaluation/coverage.py` or
 `evaluation/retrieval.py`. Do not loosen a limit to make a pull request pass. The false answer limit went
 from 1 of 20 to 9 of 60 when 40 questions were added, not because answers got worse.
 
 ### Claude comparison
 
-After a merge to `master` that affects answers, `Claude comparison` gives Claude Haiku 5.5
-the passages that `Answer quality` found for the same questions, and writes the totals to
+After a merge to `master` that affects answers, a search job finds the passages for the
+same questions, `Claude comparison` gives them to Claude Haiku 5.5 and writes the totals to
 the run summary. The passages, prompts and measures are the same. The conditions are not
 fully equal: Haiku 5.5 thinks before it answers (low effort) and has no short output limit,
 Qwen does neither, and Claude Code adds a few lines of its own to each request. A code block

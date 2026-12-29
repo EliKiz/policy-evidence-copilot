@@ -73,9 +73,9 @@ class ClaudeCodeTests(unittest.TestCase):
     def test_answers_from_the_saved_passages_without_searching(self):
         corpus, labels = load_dataset(split="held-out")
         texts = {passage["id"]: passage["text"] for passage in corpus["passages"]}
-        saved = {"split": "held-out", "queries": [
-            {"question": case["question"], "dense_top_five": case["relevant_ids"], "reranked_top_five": case["relevant_ids"]}
-            for case in labels["queries"]]}
+        ranked = {"split": "held-out", "queries": [
+            {"question": case["question"], "top_five": case["relevant_ids"]} for case in labels["queries"]]}
+        saved = {"dense": ranked, "dense_reranked": ranked}
 
         def select_all(command, **options):
             data = json.loads(options["input"])
