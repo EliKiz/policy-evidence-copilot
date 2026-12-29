@@ -38,7 +38,7 @@ class ClaudeCodeTests(unittest.TestCase):
         self.assertEqual(command[command.index("--tools") + 1], "")
         self.assertEqual(command[command.index("--system-prompt") + 1], "Rule")
         self.assertNotIn(TOKEN, " ".join(command))
-        self.assertEqual(set(options["env"]), {"PATH", "HOME", "CLAUDE_CODE_OAUTH_TOKEN", "MAX_THINKING_TOKENS",
+        self.assertEqual(set(options["env"]), {"PATH", "HOME", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_MAX_RETRIES",
                                                "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"})
         self.assertEqual(options["cwd"], options["env"]["HOME"])
         model.complete("Rule", {}, 6)
@@ -46,7 +46,7 @@ class ClaudeCodeTests(unittest.TestCase):
 
     def test_retries_and_never_shows_the_output(self):
         broken = subprocess.CompletedProcess([], 1, "", TOKEN)
-        self.run_cli.side_effect = [broken, subprocess.TimeoutExpired("claude", 120), reply("YES")]
+        self.run_cli.side_effect = [reply(None), subprocess.TimeoutExpired("claude", 120), reply("YES")]
         self.assertEqual(ClaudeCode("claude", "m").complete("Rule", {}, 6), "YES")
         self.run_cli.side_effect = [reply(f"API Error: 401 {TOKEN}", is_error=True)] * 3
         with self.assertRaises(RuntimeError) as caught:

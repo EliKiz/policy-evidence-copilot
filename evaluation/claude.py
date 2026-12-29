@@ -33,7 +33,7 @@ class ClaudeCode:
     def complete(self, instruction, data, limit):
         for wait in (10, 60, None):
             reply = self.run(instruction, json.dumps(data, ensure_ascii=False))
-            if reply.get("is_error") is False:
+            if reply.get("is_error") is False and isinstance(reply.get("result"), str):
                 break
             if wait is None:
                 # Never show the output itself. The log is public.
@@ -52,12 +52,12 @@ class ClaudeCode:
         with tempfile.TemporaryDirectory() as home:
             try:
                 done = subprocess.run(
-                    [self.program, "-p", "--safe-mode", "--model", self.name, "--max-turns", "1",
+                    [self.program, "-p", "--safe-mode", "--model", self.name, "--effort", "low", "--max-turns", "1",
                      "--no-session-persistence", "--tools", "", "--strict-mcp-config",
                      "--mcp-config", '{"mcpServers":{}}', "--output-format", "json", "--system-prompt", instruction],
                     input=prompt, capture_output=True, text=True, timeout=120, cwd=home,
                     env={"PATH": os.environ["PATH"], "HOME": home, "CLAUDE_CODE_OAUTH_TOKEN": self.token,
-                         "MAX_THINKING_TOKENS": "0", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"},
+                         "CLAUDE_CODE_MAX_RETRIES": "2", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"},
                 )
                 reply = json.loads(done.stdout)
             except (subprocess.TimeoutExpired, ValueError):
