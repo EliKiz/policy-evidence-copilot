@@ -111,9 +111,9 @@ IDs that entered or left the top five for one question. Copies count as their
 originals. A swap appears even when recall stays flat. Reordering the same
 evidence can change MRR without producing an entry.
 
-On the development set, reranking brought a relevant passage into the top
-five for q04, q05 and q72 without dropping any labeled evidence. On the
-held-out set, the evidence stayed the same and MRR fell from 0.938 to 0.922.
+On the development set, reranking brought missing evidence into the top five
+for q04, q05, q10, q45, q46 and q72 without dropping any labeled evidence. On the
+held-out set, the evidence stayed the same and MRR fell from 0.969 to 0.922.
 
 ```sh
 python -m evaluation.retrieval --retriever compare --rerank --split held-out
