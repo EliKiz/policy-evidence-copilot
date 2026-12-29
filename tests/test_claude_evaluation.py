@@ -9,6 +9,7 @@ from urllib.error import HTTPError, URLError
 
 from evaluation import answers
 from evaluation.claude import URL, ClaudeModel
+from policy_copilot import model_answers
 
 
 def reply(*blocks):
@@ -67,6 +68,14 @@ class ClaudeModelTests(unittest.TestCase):
         self.assertIsInstance(qa.call_args.kwargs["model"], ClaudeModel)
         self.assertEqual(report["model"], {"name": "claude-haiku-5-5"})
         self.assertEqual(report["usage"]["calls"], 0)
+
+    def test_pipeline_uses_the_given_model_instead_of_the_local_server(self):
+        with patch.multiple(model_answers, DenseRetriever=Mock(), MiniLMEncoder=Mock(), MiniLMReranker=Mock(),
+                            ServerModel=Mock()):
+            model = Mock()
+            self.assertIs(model_answers.PolicyQA([], model=model).model, model)
+            model_answers.ServerModel.assert_not_called()
+            self.assertIs(model_answers.PolicyQA([]).model, model_answers.ServerModel.return_value)
 
 
 if __name__ == "__main__":
