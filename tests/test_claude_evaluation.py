@@ -48,11 +48,14 @@ class ClaudeCodeTests(unittest.TestCase):
         broken = subprocess.CompletedProcess([], 1, "", TOKEN)
         self.run_cli.side_effect = [reply(None), subprocess.TimeoutExpired("claude", 120), reply("YES")]
         self.assertEqual(ClaudeCode("claude", "m").complete("Rule", {}, 6), "YES")
-        self.run_cli.side_effect = [reply(f"API Error: 401 {TOKEN}", is_error=True)]  # A rejected token is not retried.
+        self.run_cli.side_effect = [reply(f"API Error: 401 {TOKEN}", is_error=True, api_error_status=401)]  # A rejected token is not retried.
         with self.assertRaises(RuntimeError) as caught:
             ClaudeCode("claude", "m").complete("Rule", {}, 6)
         self.assertEqual(str(caught.exception), "Claude Code failed with API error 401")
-        self.run_cli.side_effect = [broken] * 3
+        self.run_cli.side_effect = [reply("Limit", is_error=True, api_error_status=429)] * 3
+        with self.assertRaisesRegex(ClaudeError, "^Claude Code failed with API error 429$"):
+            ClaudeCode("claude", "m").complete("Rule", {}, 6)
+        self.run_cli.side_effect = [reply("Leak", is_error=True, api_error_status=TOKEN)] * 3
         with self.assertRaises(RuntimeError) as caught:
             ClaudeCode("claude", "m").complete("Rule", {}, 6)
         self.assertEqual(str(caught.exception), "Claude Code failed")

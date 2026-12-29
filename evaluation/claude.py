@@ -40,9 +40,9 @@ class ClaudeCode:
             reply = self.run(instruction, json.dumps(data, ensure_ascii=False))
             if reply.get("is_error") is False and isinstance(reply.get("result"), str):
                 break
-            code = re.search(r"API error: (\d{3})\b", str(reply.get("result")), re.I)
-            if wait is None or code and code[1] in ("401", "403"):
-                raise ClaudeError(f"Claude Code failed{f' with API error {code[1]}' if code else ''}")
+            code = reply.get("api_error_status")
+            if wait is None or code in (401, 403):
+                raise ClaudeError(f"Claude Code failed{f' with API error {code}' if isinstance(code, int) else ''}")
             time.sleep(wait)
         self.usage["calls"] += 1
         for field, count in reply["usage"].items():

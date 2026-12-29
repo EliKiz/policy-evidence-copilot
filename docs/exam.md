@@ -100,7 +100,12 @@ POLICY_EXAM_FILE=~/exam/exam.json bash evaluation/exam_claude.sh --runs 3
 
 The script asks for the token without showing it, and does not save it. Search runs in a container
 without the token. The container with the token has no Python packages, a read-only disk and
-no session history. Nothing is written on your computer. Three runs show how much the answers vary.
+no session history. No question or answer is saved. Three runs show how much the answers vary.
+Do not let a coding agent work on this computer during the exam: it could look into the containers.
+
+The questions, search, prompts and grading are the same as for the local model. The settings are
+not: Claude thinks before it answers and has no short output limit, Claude Code adds a few lines
+to each request, and a code block around the output is removed.
 
 The questions do go to Anthropic. Before the first run, turn off the use of your data for
 model training in the [privacy settings](https://claude.ai/settings/data-privacy-controls).

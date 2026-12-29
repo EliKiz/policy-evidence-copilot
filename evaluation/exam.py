@@ -145,6 +145,8 @@ def main(argv=None):
     parser.add_argument("--model", default="claude-haiku-5-5", help="model for --claude")
     parser.add_argument("--runs", type=int, default=1, help="repeat the exam: answers can vary")
     args = parser.parse_args(argv)
+    if args.runs < 1:
+        parser.error("--runs needs at least 1")
     # Traces would store the hidden questions where a coding agent can read them.
     os.environ.pop("LANGFUSE_PUBLIC_KEY", None)
     try:

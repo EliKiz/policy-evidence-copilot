@@ -7,5 +7,5 @@ COPY --from=cli /opt/claude-code /opt/claude-code
 RUN useradd --uid 10001 exam
 USER exam
 WORKDIR /app
-ENV PYTHONDONTWRITEBYTECODE=1
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 ENTRYPOINT ["python", "-m", "evaluation.exam", "/exam.json"]

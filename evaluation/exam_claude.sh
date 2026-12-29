@@ -7,6 +7,10 @@ cd "$(dirname "$0")/.."
 
 if [[ -z "${CLAUDE_CODE_OAUTH_TOKEN:-}" ]]; then
   read -rsp "Token from 'claude setup-token' (hidden): " CLAUDE_CODE_OAUTH_TOKEN
+  # A token copied from a narrow terminal has line breaks. Left unread, the rest would go to the shell and its history.
+  while IFS= read -rs -t 1 rest || [[ -n "$rest" ]]; do
+    CLAUDE_CODE_OAUTH_TOKEN+=$rest
+  done
   echo
 fi
 token=$CLAUDE_CODE_OAUTH_TOKEN
