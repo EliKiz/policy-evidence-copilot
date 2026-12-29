@@ -1,81 +1,94 @@
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 import io
 import json
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
-from unittest.mock import Mock, patch
-from urllib.error import HTTPError, URLError
+from unittest.mock import patch
 
-from evaluation import answers
-from evaluation.claude import URL, ClaudeModel
-from policy_copilot import model_answers
-
-
-def reply(*blocks):
-    body = {"content": list(blocks), "usage": {"input_tokens": 500, "output_tokens": 3}}
-    return io.BytesIO(json.dumps(body).encode())
+from evaluation import claude
+from evaluation.claude import ClaudeCode
+from evaluation.coverage import audit
+from evaluation.retrieval import load_dataset
+from policy_copilot.model_answers import SELECT
 
 
-def failure(code):
-    return HTTPError(URL, code, "", {}, io.BytesIO(b'{"error": {"message": "workspace limit"}}'))
+TOKEN = "test-token"
 
 
-YES = {"type": "text", "text": " YES\n"}
+def reply(text, **fields):
+    usage = {"input_tokens": 5, "cache_creation_input_tokens": 20, "cache_read_input_tokens": 75, "output_tokens": 3}
+    return subprocess.CompletedProcess([], 0, json.dumps({"is_error": False, "result": text, "usage": usage, **fields}), "")
 
 
-class ClaudeModelTests(unittest.TestCase):
+class ClaudeCodeTests(unittest.TestCase):
     def setUp(self):
-        for patcher in (patch.dict("os.environ", ANTHROPIC_API_KEY="test-key\n"),
-                        patch("evaluation.claude.time.sleep"), patch("evaluation.claude.urlopen")):
-            self.urlopen = patcher.start()
+        for patcher in (patch.dict("os.environ", CLAUDE_CODE_OAUTH_TOKEN=TOKEN, OTHER_SECRET="hidden"),
+                        patch("evaluation.claude.time.sleep"), patch("evaluation.claude.subprocess.run")):
+            self.run_cli = patcher.start()
             self.addCleanup(patcher.stop)
 
-    def test_sends_a_short_request_without_thinking_and_counts_tokens(self):
-        self.urlopen.side_effect = [reply(YES), reply()]
-        model = ClaudeModel("claude-haiku-5-5")
+    def test_the_program_gets_the_question_but_no_tools_and_no_other_secret(self):
+        self.run_cli.side_effect = [reply(" YES\n"), reply("NO")]
+        model = ClaudeCode("claude", "claude-haiku-5-5")
         self.assertEqual(model.complete("Rule", {"question": "é"}, 6), "YES")
-        self.assertEqual(model.complete("Rule", {}, 6), "")
-        request = self.urlopen.call_args_list[0].args[0]
-        self.assertEqual(request.full_url, URL)
-        self.assertEqual(request.get_header("X-api-key"), "test-key")
-        self.assertEqual(json.loads(request.data), {
-            "model": "claude-haiku-5-5", "max_tokens": 6, "thinking": {"type": "disabled"}, "system": "Rule",
-            "messages": [{"role": "user", "content": '{"question": "é"}'}]})
-        self.assertEqual(model.usage, {"calls": 2, "input_tokens": 1000, "output_tokens": 6})
+        command, options = self.run_cli.call_args.args[0], self.run_cli.call_args.kwargs
+        self.assertEqual(options["input"], '{"question": "é"}')
+        self.assertEqual(command[command.index("--tools") + 1], "")
+        self.assertEqual(command[command.index("--system-prompt") + 1], "Rule")
+        self.assertNotIn(TOKEN, " ".join(command))
+        self.assertEqual(set(options["env"]), {"PATH", "HOME", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_MAX_RETRIES",
+                                               "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"})
+        self.assertEqual(options["cwd"], options["env"]["HOME"])
+        model.complete("Rule", {}, 6)
+        self.assertEqual(model.usage, {"calls": 2, "input_tokens": 200, "output_tokens": 6})
 
-    def test_retries_temporary_errors_only(self):
-        self.urlopen.side_effect = [failure(429), failure(529), URLError("reset"), reply(YES)]
-        self.assertEqual(ClaudeModel("m").complete("Rule", {}, 6), "YES")
-        for errors, calls in (([failure(400)], 1), ([failure(529) for _ in range(5)], 5)):
-            self.urlopen.reset_mock()
-            self.urlopen.side_effect = errors
-            with self.subTest(calls=calls), self.assertRaisesRegex(RuntimeError, "workspace limit"):
-                ClaudeModel("m").complete("Rule", {}, 6)
-            self.assertEqual(self.urlopen.call_count, calls)
+    def test_retries_and_never_shows_the_output(self):
+        broken = subprocess.CompletedProcess([], 1, "", TOKEN)
+        self.run_cli.side_effect = [reply(None), subprocess.TimeoutExpired("claude", 120), reply("YES")]
+        self.assertEqual(ClaudeCode("claude", "m").complete("Rule", {}, 6), "YES")
+        self.run_cli.side_effect = [reply(f"API Error: 401 {TOKEN}", is_error=True)] * 3
+        with self.assertRaises(RuntimeError) as caught:
+            ClaudeCode("claude", "m").complete("Rule", {}, 6)
+        self.assertEqual(str(caught.exception), "Claude Code failed with API error 401")
+        self.run_cli.side_effect = [broken] * 3
+        with self.assertRaises(RuntimeError) as caught:
+            ClaudeCode("claude", "m").complete("Rule", {}, 6)
+        self.assertEqual(str(caught.exception), "Claude Code failed")
 
-    def test_needs_a_key(self):
-        with patch.dict("os.environ", ANTHROPIC_API_KEY=""), self.assertRaisesRegex(ValueError, "ANTHROPIC_API_KEY"):
-            ClaudeModel("m")
+    def test_cleans_a_copied_token_and_needs_one(self):
+        with patch.dict("os.environ", CLAUDE_CODE_OAUTH_TOKEN=f"export CLAUDE_CODE_OAUTH_TOKEN='{TOKEN}\n'"):
+            self.assertEqual(ClaudeCode("claude", "m").token, TOKEN)
+        with patch.dict("os.environ", CLAUDE_CODE_OAUTH_TOKEN=" "), self.assertRaises(ValueError):
+            ClaudeCode("claude", "m")
 
-    def test_report_names_claude_and_its_usage(self):
-        with tempfile.TemporaryDirectory() as folder, patch.object(answers, "PolicyQA") as qa:
-            qa.return_value.answer = Mock(return_value={"status": "abstained", "citations": []})
-            path = Path(folder) / "report.json"
-            with redirect_stdout(io.StringIO()):
-                answers.main(["--claude", "claude-haiku-5-5", "--split", "held-out", "--output", str(path)])
-            report = json.loads(path.read_text())
-        self.assertIsInstance(qa.call_args.kwargs["model"], ClaudeModel)
-        self.assertEqual(report["model"], {"name": "claude-haiku-5-5"})
-        self.assertEqual(report["usage"]["calls"], 0)
+    def test_answers_from_the_saved_passages_without_searching(self):
+        corpus, labels = load_dataset(split="held-out")
+        texts = {passage["id"]: passage["text"] for passage in corpus["passages"]}
+        saved = {"split": "held-out", "queries": [
+            {"question": case["question"], "dense_top_five": case["relevant_ids"], "reranked_top_five": case["relevant_ids"]}
+            for case in labels["queries"]]}
 
-    def test_pipeline_uses_the_given_model_instead_of_the_local_server(self):
-        with patch.multiple(model_answers, DenseRetriever=Mock(), MiniLMEncoder=Mock(), MiniLMReranker=Mock(),
-                            ServerModel=Mock()):
-            model = Mock()
-            self.assertIs(model_answers.PolicyQA([], model=model).model, model)
-            model_answers.ServerModel.assert_not_called()
-            self.assertIs(model_answers.PolicyQA([]).model, model_answers.ServerModel.return_value)
+        def select_all(command, **options):
+            data = json.loads(options["input"])
+            if command[command.index("--system-prompt") + 1] == SELECT:
+                self.assertTrue(any(data["sentences"][0]["text"] in text for text in texts.values()))
+                return reply(json.dumps([item["id"] for item in data["sentences"]]))
+            return reply("YES")
+
+        self.run_cli.side_effect = select_all
+        shown = io.StringIO()
+        with tempfile.TemporaryDirectory() as folder, redirect_stdout(shown), redirect_stderr(shown):
+            source, output = Path(folder) / "saved.json", Path(folder) / "claude.json"
+            source.write_text(json.dumps(saved))
+            claude.main(["claude", "claude-haiku-5-5", str(source), str(output)])
+            text = output.read_text()
+        report = json.loads(text)
+        self.assertEqual((report["model"], report["false_answers"]), ({"name": "claude-haiku-5-5"}, 0))
+        self.assertEqual(audit(report)["complete_with_exact_sources"], report["answerable"])
+        self.assertEqual(report["usage"]["calls"], 2 * report["answerable"])
+        self.assertNotIn(TOKEN, text + shown.getvalue())
 
 
 if __name__ == "__main__":

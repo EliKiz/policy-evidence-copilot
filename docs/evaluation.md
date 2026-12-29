@@ -138,26 +138,26 @@ from 1 of 20 to 9 of 60 when 40 questions were added, not because answers got wo
 
 ### Claude comparison
 
-After a merge to `master` that affects answers, `Claude comparison` answers the same
-questions with Claude and writes the totals to the run summary. It is not a merge
-gate: the project ships with Qwen, so Qwen stays the model that `Answer quality`
-checks. It does not run on pull requests, because their code could read the API key.
-No Claude results are recorded yet. Claude has no temperature setting, so compare
-several runs before setting limits.
+After a merge to `master` that affects answers, `Claude comparison` gives Claude Haiku 5.5
+the passages that `Answer quality` found for the same questions, and writes the totals to
+the run summary. The passages, prompts and measures are the same. The conditions are not
+fully equal: Haiku 5.5 thinks before it answers (low effort) and has no short output limit,
+Qwen does neither, and Claude Code adds a few lines of its own to each request. It is not a
+merge gate: the project ships with Qwen, so Qwen stays the model that `Answer quality`
+checks. No Claude results are recorded yet. Claude's answers vary between runs, so
+compare several before setting limits.
 
-The job is skipped until the maintainer turns it on:
+It runs Claude Code with the subscription token of the Claude review, so it uses the same
+limits: 300 to 600 short calls per run. Only the synthetic dataset is sent. This job keeps
+the token away from everything that does not need it:
 
-1. In the [Claude Console](https://platform.claude.com/), create a workspace for this
-   project with a low monthly spend limit, and an API key in it. The token of the
-   Claude review is for Claude Code only and does not work here.
-2. In the repository settings, create the environment `claude-answers`, allow only the
-   `master` branch to deploy to it, and add the key to it as the secret
-   `ANTHROPIC_API_KEY`. Do not add it as a repository secret: any branch can read those.
-3. Add the Actions variable `CLAUDE_ANSWER_MODEL` with the value `claude-haiku-5-5`.
+- It runs only for merged code. A pull request could change the code to read the token.
+- It installs no Python packages. Search and reranking run in another job without the token.
+- Claude Code has no tools, runs in an empty directory and sees no other secrets of the job.
+  The program never prints its output, only the API error code.
 
-Only the synthetic dataset is sent. Expect 300 to 600 short calls per run. At $0.10 per
-million input tokens and $0.50 per million output tokens, that is an estimated two to
-five cents. The summary shows the measured tokens.
+The token is a repository secret, so anyone who can push a branch here could still write a
+workflow that reads it. Pull requests from forks cannot.
 
 ## Limits
 

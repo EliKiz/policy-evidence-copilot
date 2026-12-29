@@ -174,14 +174,14 @@ def answer_from_evidence(question, hits, model, *, diagnose_rejections=False, de
 
 
 class PolicyQA:
-    def __init__(self, passages, *, cache_path=Path(".rag-cache/riverglass-dense.json"), model=None):
+    def __init__(self, passages, *, cache_path=Path(".rag-cache/riverglass-dense.json")):
         self.search = DenseRetriever(passages, MiniLMEncoder(), cache_path)
         if os.environ.get("POLICY_SEARCH") == "qdrant":
             from policy_copilot.vector_store import QdrantIndex
 
             self.search.index = QdrantIndex(self.search)
         self.reranker = MiniLMReranker()
-        self.model = model or ServerModel()
+        self.model = ServerModel()
         tracing.client()  # Report an incomplete Langfuse setup at startup.
 
     def with_passages(self, passages):
