@@ -40,7 +40,7 @@ All questions:
 - Do not include personal data.
 
 Questions with an answer:
-- Use only passages without "valid_to" and without "duplicate_of".
+- Use only passages without "valid_to", "duplicate_of" and "allowed_roles".
 - About 10 should need sentences from two different passages.
 - If two passages state the same fact, choose another question.
 - List every sentence that the answer needs and no other sentence. Copy each one whole
