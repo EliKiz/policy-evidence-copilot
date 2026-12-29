@@ -75,5 +75,22 @@ def session(name):
     return propagate_attributes(session_id=name)
 
 
-def score(trace_id, name, passed, **fields):
-    client().create_score(trace_id=trace_id, name=name, value=int(passed), data_type="BOOLEAN", **fields)
+def score(trace_id, name, passed):
+    client().create_score(trace_id=trace_id, name=name, value=int(passed), data_type="BOOLEAN")
+
+
+def rate(trace_id, helpful, reason, timestamp):
+    """Store a reader's rating now and raise when Langfuse does not accept it.
+
+    create_score only queues, so the reader would be thanked for a lost rating. Langfuse
+    replaces a score when its ID, name and date are the same.
+    """
+    from langfuse.api import CreateScoreRequest
+
+    result = client().api.scores.create(
+        request=[CreateScoreRequest(
+            id=f"{trace_id}-reader", trace_id=trace_id, name="helpful to the reader", value=int(helpful),
+            data_type="BOOLEAN", comment=reason or "no reason given", timestamp=timestamp)],
+        request_options={"max_retries": 0, "timeout_in_seconds": 5})
+    if getattr(result, "errors", None):
+        raise RuntimeError("Langfuse rejected the rating")

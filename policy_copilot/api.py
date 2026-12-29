@@ -1,6 +1,7 @@
 """Serve one local policy corpus through a single CPU inference worker."""
 
 from contextlib import asynccontextmanager
+from datetime import datetime, timedelta, timezone
 from hmac import compare_digest
 import json
 import logging
@@ -379,7 +380,7 @@ def web_ask(payload: WebQuestion, request: Request):
         if "answer_id" in result:
             # The slot is held, so one request at a time changes this.
             rateable = request.state.rateable
-            rateable[result["answer_id"]] = None
+            rateable[result["answer_id"]] = datetime.now(timezone.utc)
             if len(rateable) > MAX_RATED_ANSWERS:
                 del rateable[next(iter(rateable))]
         return result
@@ -390,13 +391,16 @@ def web_ask(payload: WebQuestion, request: Request):
 @app.post("/api/ratings", status_code=204)
 def rate(payload: Rating, request: Request):
     """Store the reader's rating on the Langfuse trace of an answer this server gave."""
-    if payload.answer_id not in request.state.rateable:
+    rateable, key = request.state.rateable, payload.answer_id
+    answered = rateable.get(key)
+    if answered is None:
         raise HTTPException(404, "This answer can no longer be rated")
     try:
-        # One score per answer: a second rating replaces the first.
-        tracing.score(payload.answer_id, "helpful to the reader", payload.helpful,
-                      score_id=f"{payload.answer_id}-reader",
-                      comment=payload.reason or "no reason given")  # Overwrite an earlier reason.
+        tracing.rate(key, payload.helpful, payload.reason, answered)
+        if key in rateable:
+            # A later rating must be newer, but keep the date of the answer.
+            later = answered + timedelta(milliseconds=1)
+            rateable[key] = later if later.date() == answered.date() else answered
     except Exception as error:
         log_failure(logger, "Unable to save a rating", error)
         raise HTTPException(503, "Unable to save the rating") from error

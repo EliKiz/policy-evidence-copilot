@@ -220,7 +220,7 @@ class PolicyQA:
         if include_evidence:
             result["before"] = [{"source": hit.source, "quote": hit.text} for hit in candidates[:5]]
             result["after"] = [{"source": hit.source, "quote": hit.text} for hit in evidence]
-            if trace.trace_id:
+            if trace.trace_id and int(trace.trace_id, 16):  # All zeros when Langfuse tracing is disabled.
                 result["answer_id"] = trace.trace_id
         return result
 

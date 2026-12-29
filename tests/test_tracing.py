@@ -22,7 +22,7 @@ SECRET_TEXT = "The branch opens at nine."
 
 
 @contextmanager
-def langfuse_server():
+def langfuse_server(score_status=202, score_reply=b'{"accepted": 1}'):
     """Collect what the real SDK sends over HTTP."""
     received = []
 
@@ -35,8 +35,13 @@ def langfuse_server():
             if self.headers.get("Content-Encoding") == "gzip":
                 body = gzip.decompress(body)
             received.append((self.path, body))
-            self.send_response(200)
+            scores = self.path.endswith("/scores")
+            self.send_response(score_status if scores else 200)
+            self.send_header("Content-Type", "application/json")
             self.end_headers()
+            if scores:
+                self.wfile.write(score_reply)
+                return
             self.wfile.write(b'{"successes": [], "errors": []}' if "otel" not in self.path else b"")
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)

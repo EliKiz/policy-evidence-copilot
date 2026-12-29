@@ -283,33 +283,39 @@ function ratingForm(data) {
   status.setAttribute("role", "status");
   const reasons = element("div", "rating-row");
   reasons.hidden = true;
-  let last = 0;
+  reasons.setAttribute("role", "group");
+  reasons.setAttribute("aria-label", "What went wrong?");
+  let saving = false;
   const choices = (row, options) => options.forEach(([label, rating]) => {
     const button = element("button", "access-button", label);
     button.type = "button";
     button.setAttribute("aria-pressed", "false");
     button.addEventListener("click", async () => {
-      const sequence = ++last;
+      // One at a time: two requests could arrive in the wrong order.
+      if (saving) return;
+      saving = true;
       status.textContent = "Saving…";
       try {
         await request("/api/ratings", {
           method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ answer_id: data.answer_id, ...rating })
         });
+        box.querySelectorAll("button").forEach((other) => {
+          if (row.contains(other) || !rating.reason) other.setAttribute("aria-pressed", String(other === button));
+        });
+        reasons.hidden = rating.helpful;
+        status.textContent = rating.helpful || rating.reason ? "Thank you." : "Saved. What went wrong?";
       } catch (error) {
-        if (sequence === last) status.textContent = error.message;
-        return;
+        status.textContent = error.message;
+      } finally {
+        saving = false;
       }
-      if (sequence !== last) return;
-      box.querySelectorAll("button").forEach((other) => {
-        if (row.contains(other) || !rating.reason) other.setAttribute("aria-pressed", String(other === button));
-      });
-      reasons.hidden = rating.helpful;
-      status.textContent = rating.helpful || rating.reason ? "Thank you." : "Saved. What went wrong?";
     });
     row.append(button);
   });
   const main = element("div", "rating-row");
+  main.setAttribute("role", "group");
+  main.setAttribute("aria-label", "Was this helpful?");
   main.append(element("span", "", "Was this helpful?"));
   choices(main, [["Yes", { helpful: true }], ["No", { helpful: false }]]);
   choices(reasons, [

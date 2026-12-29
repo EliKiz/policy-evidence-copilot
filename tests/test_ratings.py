@@ -1,5 +1,6 @@
 """Reader ratings travel through the real Langfuse SDK to a local stand-in server."""
 
+from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
@@ -46,6 +47,9 @@ class RatingTests(unittest.TestCase):
                          {(answer["answer_id"], answer["answer_id"] + "-reader", "helpful to the reader", "BOOLEAN")})
         self.assertEqual([(s["value"], s["comment"]) for s in scores],
                          [(0, "no reason given"), (0, "answer exists"), (1, "no reason given")])
+        # Langfuse replaces a score only within one day, and the newest one counts.
+        times = [s["timestamp"] for s in scores]
+        self.assertEqual((times, len({t[:10] for t in times})), (sorted(set(times)), 1))
         self.assertTrue(any(bytes.fromhex(answer["answer_id"]) in body for body in traces))
 
     def test_only_recent_answers_of_this_server_can_be_rated(self):
@@ -56,7 +60,7 @@ class RatingTests(unittest.TestCase):
         self.assertEqual(codes, [404, 204, 204, 404])
 
     def test_free_text_and_unclear_ratings_are_refused(self):
-        with langfuse_server(), self.client() as client, patch.object(tracing, "score") as score:
+        with langfuse_server(), self.client() as client, patch.object(tracing, "rate") as score:
             key = self.ask(client)["answer_id"]
             for body in ({"helpful": False, "reason": "Juan Cruz complained"}, {"helpful": False, "comment": "Juan"},
                          {"helpful": True, "reason": "incomplete"}, {"helpful": "no"}, {}):
@@ -67,16 +71,29 @@ class RatingTests(unittest.TestCase):
         score.assert_not_called()
 
     def test_a_failed_save_is_reported(self):
-        with langfuse_server(), self.client() as client:
+        rejected = b'{"accepted": 0, "rejected": 1, "errors": [{"index": 0, "message": "private"}]}'
+        for status, reply in ((401, b'{"message": "private"}'), (500, b"private"), (207, rejected)):
+            with self.subTest(status=status), langfuse_server(status, reply), self.client() as client:
+                key = self.ask(client)["answer_id"]
+                with self.assertLogs("policy.api", "ERROR") as logs:
+                    response = client.post("/api/ratings", json={"answer_id": key, "helpful": True})
+                self.assertEqual(response.status_code, 503)
+                self.assertNotIn("private", response.text + "".join(logs.output))
+
+    def test_a_rating_just_before_midnight_keeps_its_date(self):
+        moment = datetime(2026, 12, 31, 23, 59, 59, 999500, timezone.utc)
+        with langfuse_server(), self.client() as client, patch.object(tracing, "rate") as rate, \
+                patch("policy_copilot.api.datetime") as clock:
+            clock.now.return_value = moment
             key = self.ask(client)["answer_id"]
-            with patch.object(tracing, "score", side_effect=RuntimeError("private")), \
-                    self.assertLogs("policy.api", "ERROR") as logs:
-                response = client.post("/api/ratings", json={"answer_id": key, "helpful": True})
-        self.assertEqual(response.status_code, 503)
-        self.assertNotIn("private", response.text + "".join(logs.output))
+            for _ in range(2):
+                client.post("/api/ratings", json={"answer_id": key, "helpful": True})
+        self.assertEqual([call.args[3].date() for call in rate.call_args_list], [moment.date()] * 2)
 
     def test_answers_have_no_rating_without_langfuse(self):
         with patch.dict(os.environ, LANGFUSE_PUBLIC_KEY=""), self.client() as client:
+            self.assertNotIn("answer_id", self.ask(client))
+        with langfuse_server(), patch.dict(os.environ, LANGFUSE_TRACING_ENABLED="false"), self.client() as client:
             self.assertNotIn("answer_id", self.ask(client))
 
 
