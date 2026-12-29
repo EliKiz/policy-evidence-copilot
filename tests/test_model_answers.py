@@ -1,7 +1,10 @@
+from contextlib import redirect_stderr
 from http.server import BaseHTTPRequestHandler, HTTPServer
+import io
 import json
 import os
 from pathlib import Path
+import tempfile
 from threading import Thread
 import unittest
 from unittest.mock import Mock, patch
@@ -214,6 +217,32 @@ class CitedAnswerTests(unittest.TestCase):
                 self.assertEqual(len(report["queries"]), count)
                 self.assertTrue(all(row["id"].startswith(prefix) for row in report["queries"]))
                 self.assertEqual(qa.return_value.answer.call_count, count)
+
+    def test_parts_join_into_the_same_report_as_one_run(self):
+        def answer(question, **options):
+            if len(question) % 3:
+                return {"status": "abstained", "reason": "model_reported_unknown", "citations": []}
+            return {"status": "answered", "answer": "Quote [riverglass/card/v1#1]",
+                    "citations": [{"source": "riverglass/card/v1#1", "quote": "Quote"}]}
+
+        with tempfile.TemporaryDirectory() as folder, patch("evaluation.answers.PolicyQA") as qa, patch("builtins.print"):
+            qa.return_value.answer.side_effect = answer
+            paths = [str(Path(folder) / f"{name}.json") for name in ("whole", "1", "2", "3", "joined")]
+            whole, *parts, joined = paths
+            main(["--output", whole])
+            for number, path in enumerate(parts, 1):
+                main(["--part", f"{number}/3", "--output", path])
+            self.assertEqual(qa.return_value.answer.call_count, 2 * 133)
+            main(["--output", joined, "--join", *reversed(parts)])
+            self.assertEqual(Path(joined).read_text(), Path(whole).read_text())
+            other = json.loads(Path(parts[0]).read_text())
+            other["model"] = {"name": "other"}
+            Path(parts[0]).write_text(json.dumps(other))
+            with self.assertRaisesRegex(ValueError, "different models"):
+                main(["--join", *parts])
+            for text in ("0/3", "4/3", "1"):
+                with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                    main(["--part", text])
 
     def test_partial_citations_do_not_count_as_complete_coverage(self):
         labels = {"version": "test", "split": "held-out", "queries": [
