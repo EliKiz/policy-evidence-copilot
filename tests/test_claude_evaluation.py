@@ -57,6 +57,13 @@ class ClaudeCodeTests(unittest.TestCase):
             ClaudeCode("claude", "m").complete("Rule", {}, 6)
         self.assertEqual(str(caught.exception), "Claude Code failed")
 
+    def test_unwraps_a_code_block_and_keeps_other_malformed_outputs(self):
+        outputs = ["```json\n[1, 2]\n```", "[]", "no", "YES, because", "[1]\n\nThe first one."]
+        self.run_cli.side_effect = [reply(text) for text in outputs]
+        model = ClaudeCode("claude", "m")
+        self.assertEqual([model.complete("Rule", {}, 6) for _ in outputs], ["[1, 2]", *outputs[1:]])
+        self.assertEqual(model.malformed, outputs[3:])
+
     def test_cleans_a_copied_token_and_needs_one(self):
         with patch.dict("os.environ", CLAUDE_CODE_OAUTH_TOKEN=f"export CLAUDE_CODE_OAUTH_TOKEN='{TOKEN}\n'"):
             self.assertEqual(ClaudeCode("claude", "m").token, TOKEN)
@@ -88,6 +95,7 @@ class ClaudeCodeTests(unittest.TestCase):
         self.assertEqual((report["model"], report["false_answers"]), ({"name": "claude-haiku-5-5"}, 0))
         self.assertEqual(audit(report)["complete_with_exact_sources"], report["answerable"])
         self.assertEqual(report["usage"]["calls"], 2 * report["answerable"])
+        self.assertEqual(report["malformed_outputs"], [])
         self.assertNotIn(TOKEN, text + shown.getvalue())
 
 

@@ -29,6 +29,7 @@ class ClaudeCode:
         if not self.token:
             raise ValueError("Set CLAUDE_CODE_OAUTH_TOKEN")
         self.usage = {"calls": 0, "input_tokens": 0, "output_tokens": 0}
+        self.malformed = []
 
     def complete(self, instruction, data, limit):
         for wait in (10, 60, None):
@@ -46,7 +47,11 @@ class ClaudeCode:
                 self.usage[field] += count
             elif field in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"):
                 self.usage["input_tokens"] += count
-        return reply["result"].strip()
+        # Chat models like to wrap JSON in a code block. That is packaging, not a wrong answer.
+        text = re.sub(r"^```\w*\s*(.*?)\s*```$", r"\1", reply["result"].strip(), flags=re.S)
+        if not re.fullmatch(r"\[[\d\s,]*\]|YES|NO", text, re.I):
+            self.malformed.append(text[:500])
+        return text
 
     def run(self, instruction, prompt):
         with tempfile.TemporaryDirectory() as home:
@@ -91,7 +96,7 @@ def main(argv=None):
     corpus, labels = load_dataset(split=saved["split"])
     claude = ClaudeCode(args.program, args.model)
     report = evaluate_answers(labels, SavedSearch(corpus["passages"], saved, claude), original_ids(corpus))
-    report.update(model={"name": claude.name}, usage=claude.usage)
+    report.update(model={"name": claude.name}, usage=claude.usage, malformed_outputs=claude.malformed)
     args.output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
 
 
