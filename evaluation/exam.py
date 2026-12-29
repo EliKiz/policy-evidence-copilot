@@ -6,10 +6,12 @@ import json
 import os
 from pathlib import Path
 import re
+from statistics import fmean
 import sys
 
 from evaluation.answers import evaluate_answers
 from evaluation.coverage import audit, sentences
+from evaluation.metrics import ranking_metrics
 from evaluation.retrieval import has_nonempty_strings, load_dataset, original_ids
 from policy_copilot.model_answers import PolicyQA
 from policy_copilot.validity import today, validity
@@ -89,18 +91,26 @@ def grade(report, dataset):
     originals = original_ids(dataset[0])
     coverage = audit(report, dataset)
     complete = {row["id"] for row in coverage["queries"] if not row["missing"] and row["exact_sources"]}
-    found, failed = 0, []
+    scores = {"Dense": [], "Reranked": []}
+    failed = []
     for row in report["queries"]:
         if row["relevant_ids"]:
-            found += set(row["relevant_ids"]) <= {originals[source] for source in row["reranked_top_five"]}
+            for stage, field in (("Dense", "dense_top_five"), ("Reranked", "reranked_top_five")):
+                ranked = [originals[source] for source in row[field][:5]]
+                scores[stage].append(ranking_metrics(ranked, row["relevant_ids"]))
             passed = row["id"] in complete
         else:
             passed = row["status"] != "answered"
         if not passed:
             failed.append(row["id"])
     answerable, unanswerable = report["answerable"], report["unanswerable"]
+    totals = {"Model": report["model"]["name"]}
+    for stage, rows in scores.items():
+        totals[f"{stage} Hit@5"] = f"{fmean(row['hit_at_5'] for row in rows):.1%}"
+        totals[f"{stage} Recall@5"] = f"{fmean(row['recall_at_5'] for row in rows):.1%}"
+    found = sum(row["recall_at_5"] == 1 for row in scores["Reranked"])
     return {
-        "Model": report["model"]["name"],
+        **totals,
         "Search found every needed rule": f"{found} of {answerable}",
         "Complete answers with exact sources": f"{len(complete)} of {answerable}",
         "Answers that omit a needed sentence": f"{len(coverage['incomplete_answers'])} of {answerable}",

@@ -83,5 +83,11 @@ The exam prints totals, for example `False answers: 3 of 50`, and no question te
 saved or sent to Langfuse. The exam uses the model from `POLICY_LLM_URL` and
 `POLICY_LLM_MODEL`, like the project itself.
 
+Compare Dense and Reranked scores on the same answerable questions, including
+those the model declined to answer. Hit@5 is the share with at least one required
+passage in the first five. Recall@5 averages the fraction of required passages
+found per question. A copy occupies a slot but counts only once with its original.
+“Search found every needed rule” counts questions with full recall after reranking.
+
 The first line contains a fingerprint of the file. Compare two results only when it is
 the same.

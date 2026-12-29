@@ -50,11 +50,11 @@ class ExamTests(unittest.TestCase):
     def answered(self):
         text = self.passages[SOURCE]["text"]
         return {"status": "answered", "answer": f"{text} [{SOURCE}]",
-                "citations": [{"source": SOURCE, "quote": text}], "reranked_top_five": [SOURCE]}
+                "citations": [{"source": SOURCE, "quote": text}], "dense_top_five": [SOURCE], "reranked_top_five": [SOURCE]}
 
     def refused(self, ranked=()):
         return {"status": "abstained", "reason": "model_reported_unknown", "answer": "No", "citations": [],
-                "reranked_top_five": list(ranked)}
+                "dense_top_five": list(ranked), "reranked_top_five": list(ranked)}
 
     def test_prints_totals_without_questions(self):
         first, second = (q["question"] for q in self.questions)
@@ -72,6 +72,24 @@ class ExamTests(unittest.TestCase):
         self.assertIn("False answers: 1 of 1", output)
         self.assertIn("Failed: x1, x2", output)
 
+    def test_retrieval_scores_count_partial_hits_and_exclude_unanswerable_questions(self):
+        first, second = (q["question"] for q in self.questions)
+        other = "riverglass/identity/v1#2"
+        self.questions[0]["required"][other] = sorted(exam.sentences(self.passages[other]["text"]))
+        self.questions.append({"id": "x3", "question": "Another zebra?", "required": {SOURCE: self.sentences}})
+        copy = next(p["id"] for p in self.passages.values() if p.get("duplicate_of") == SOURCE)
+        code, output = self.run_exam(answers={
+            first: {**self.refused([copy, other]), "dense_top_five": [SOURCE, copy]},
+            second: self.refused([SOURCE]),
+            "Another zebra?": {**self.refused([SOURCE]), "dense_top_five": []},
+        })
+        self.assertEqual(code, 0)
+        self.assertIn("Dense Hit@5: 50.0%", output)
+        self.assertIn("Dense Recall@5: 25.0%", output)
+        self.assertIn("Reranked Hit@5: 100.0%", output)
+        self.assertIn("Reranked Recall@5: 100.0%", output)
+        self.assertIn("Search found every needed rule: 2 of 2", output)
+
     def test_grades_like_the_development_evaluation(self):
         first, second = (q["question"] for q in self.questions)
         text, partial = self.passages[SOURCE]["text"], self.answered()
@@ -82,7 +100,7 @@ class ExamTests(unittest.TestCase):
         extra["citations"].append({"source": other["id"], "quote": other["text"]})
         copy_id = next(p["id"] for p in self.passages.values() if p.get("duplicate_of") == SOURCE)
         copy = {"status": "answered", "answer": f"{text} [{copy_id}]",
-                "citations": [{"source": copy_id, "quote": text}], "reranked_top_five": [copy_id]}
+                "citations": [{"source": copy_id, "quote": text}], "dense_top_five": [copy_id], "reranked_top_five": [copy_id]}
         broken = {**self.refused([SOURCE]), "status": "unverified", "reason": "invalid_model_output"}
         for name, answer, complete, omitted, malformed in [
             ("partial", partial, 0, 1, 0), ("extra source", extra, 0, 0, 0),
