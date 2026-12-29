@@ -89,5 +89,28 @@ passage in the first five. Recall@5 averages the fraction of required passages
 found per question. A copy occupies a slot but counts only once with its original.
 “Search found every needed rule” counts questions with full recall after reranking.
 
+### With Claude
+
+Claude Haiku answers the same exam on a Claude subscription. Create a token with
+`claude setup-token`, then run:
+
+```sh
+POLICY_EXAM_FILE=~/exam/exam.json bash evaluation/exam_claude.sh --runs 3
+```
+
+The script asks for the token without showing it, and does not save it. Paste it and press Enter twice. Search runs in a container
+without the token. The container with the token has no Python packages, a read-only disk and
+no session history. No question or answer is saved. Three runs show how much the answers vary.
+Do not let a coding agent work on this computer during the exam: it could look into the containers.
+
+The questions, search, prompts and grading are the same as for the local model. The settings are
+not: Claude thinks before it answers and has no short output limit, Claude Code adds a few lines
+to each request, and a code block around the output is removed.
+
+The questions do go to Anthropic. Before the first run, turn off the use of your data for
+model training in the [privacy settings](https://claude.ai/settings/data-privacy-controls).
+Otherwise a later Claude model could learn the exam. Anthropic then
+[keeps the data for 30 days](https://code.claude.com/docs/en/data-usage).
+
 The first line contains a fingerprint of the file. Compare two results only when it is
 the same.

@@ -10,10 +10,13 @@ from statistics import fmean
 import sys
 
 from evaluation.answers import evaluate_answers
+from evaluation.claude import ClaudeCode, ClaudeError, SavedSearch
 from evaluation.coverage import audit, sentences
 from evaluation.metrics import ranking_metrics
 from evaluation.retrieval import has_nonempty_strings, load_dataset, original_ids
+from policy_copilot.dense_retrieval import DenseRetriever, MiniLMEncoder
 from policy_copilot.model_answers import PolicyQA
+from policy_copilot.reranking import MiniLMReranker, rerank_hits
 from policy_copilot.validity import today, validity
 
 
@@ -120,12 +123,30 @@ def grade(report, dataset):
     }, failed
 
 
+def search(passages, queries):
+    """Find passages as the product does. The result names questions by ID only."""
+    retriever, reranker, found = DenseRetriever(passages, MiniLMEncoder()), MiniLMReranker(), {}
+    for query in progress(queries):
+        candidates = retriever.search(query["question"], k=20)
+        ranked = rerank_hits(query["question"], candidates, reranker)
+        found[query["id"]] = {"dense_top_five": [hit.source for hit in candidates[:5]],
+                              "reranked_top_five": [hit.source for hit in ranked[:5]]}
+    return found
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("exam", type=Path)
     parser.add_argument("--check", action="store_true", help="only check the file, without a model")
     parser.add_argument("--failed", action="store_true", help="also print the IDs of failed questions")
+    parser.add_argument("--search", action="store_true", help="only search, and print the passage IDs for --claude")
+    parser.add_argument("--claude", metavar="PROGRAM",
+                        help="ask Claude through this Claude Code command, with the output of --search as input")
+    parser.add_argument("--model", default="claude-haiku-5-5", help="model for --claude")
+    parser.add_argument("--runs", type=int, default=1, help="repeat the exam: answers can vary")
     args = parser.parse_args(argv)
+    if args.runs < 1:
+        parser.error("--runs needs at least 1")
     # Traces would store the hidden questions where a coding agent can read them.
     os.environ.pop("LANGFUSE_PUBLIC_KEY", None)
     try:
@@ -133,21 +154,38 @@ def main(argv=None):
         corpus, labels, _ = dataset
         digest = hashlib.sha256(args.exam.read_bytes()).hexdigest()[:12]
         with_answer = sum(bool(query["relevant_ids"]) for query in labels["queries"])
-        print(f"Exam {digest}: {with_answer} questions with an answer, {len(labels['queries']) - with_answer} without")
+        summary = f"Exam {digest}: {with_answer} questions with an answer, {len(labels['queries']) - with_answer} without"
+        if args.search:
+            print(json.dumps({"exam": digest, "found": search(corpus["passages"], labels["queries"])}))
+            return
+        print(summary)
         if args.check:
             return
-        qa = PolicyQA(corpus["passages"])
-        report = evaluate_answers({**labels, "queries": progress(labels["queries"])}, qa, original_ids(corpus))
-        totals, failed = grade(report, dataset)
-    except ExamFormatError as error:
+        if args.claude:
+            saved = json.loads(sys.stdin.read() or "{}")
+            if saved.get("exam") != digest:
+                raise ExamFormatError("The search results are missing or belong to another exam file")
+            claude = ClaudeCode(args.claude, args.model)
+            qa = SavedSearch(corpus["passages"], {query["question"]: saved["found"][query["id"]]
+                                                  for query in labels["queries"]}, claude)
+        else:
+            qa = PolicyQA(corpus["passages"])
+        for number in range(1, args.runs + 1):
+            report = evaluate_answers({**labels, "queries": progress(labels["queries"])}, qa, original_ids(corpus))
+            if args.claude:
+                report["model"] = {"name": args.model}
+            totals, failed = grade(report, dataset)
+            if args.runs > 1:
+                print(f"\nRun {number} of {args.runs}")
+            for name, value in totals.items():
+                print(f"{name}: {value}")
+            if args.failed:
+                print("Failed:", ", ".join(failed) or "none")
+    except (ExamFormatError, ClaudeError) as error:
         parser.exit(1, f"{error}\n")
     except Exception as error:
         # Other messages could quote a question.
         parser.exit(1, f"The exam stopped: {type(error).__name__}\n")
-    for name, value in totals.items():
-        print(f"{name}: {value}")
-    if args.failed:
-        print("Failed:", ", ".join(failed) or "none")
 
 
 if __name__ == "__main__":

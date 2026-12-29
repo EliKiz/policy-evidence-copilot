@@ -9,6 +9,8 @@ from unittest.mock import patch
 
 from evaluation import exam
 from evaluation.retrieval import load_dataset
+from policy_copilot.lexical import Hit
+from policy_copilot.model_answers import SELECT
 
 SOURCE = "riverglass/card/v1#2"
 SECRET = "Where does the zebra keep its card"
@@ -127,6 +129,40 @@ class ExamTests(unittest.TestCase):
         code, output = self.run_exam(answers={})  # The stub raises KeyError with the question.
         self.assertEqual(code, 1)
         self.assertIn("The exam stopped: KeyError", output)
+
+    def test_claude_answers_from_a_search_that_names_questions_by_id_only(self):
+        first, second = (q["question"] for q in self.questions)
+        hits = [Hit(SOURCE, self.passages[SOURCE]["text"], 1.0)]
+        with (patch.object(exam, "MiniLMEncoder"), patch.object(exam, "MiniLMReranker"),
+              patch.object(exam, "DenseRetriever") as retriever, patch.object(exam, "rerank_hits", return_value=hits)):
+            retriever.return_value.search.return_value = hits
+            code, output = self.run_exam("--search")
+        self.assertEqual(code, 0)
+        saved = output.splitlines()[-1]
+        self.assertEqual(json.loads(saved)["found"]["x1"], {"dense_top_five": [SOURCE], "reranked_top_five": [SOURCE]})
+
+        def complete(instruction, data, limit):
+            if instruction != SELECT:
+                return "YES"
+            return json.dumps([item["id"] for item in data["sentences"]] if data["question"] == first else [])
+
+        with patch.object(exam, "ClaudeCode") as claude:
+            claude.return_value.complete.side_effect = complete
+            with patch("sys.stdin", io.StringIO(saved)):
+                code, output = self.run_exam("--claude", "program", "--runs", "2")
+            self.assertEqual(code, 0)
+            self.assertIn("Run 2 of 2", output)
+            self.assertEqual(output.count("Model: claude-haiku-5-5"), 2)
+            self.assertEqual(output.count("Complete answers with exact sources: 1 of 1"), 2)
+            self.assertEqual(output.count("False answers: 0 of 1"), 2)
+            for content in ("", saved.replace('"exam": "', '"exam": "0')):
+                with patch("sys.stdin", io.StringIO(content)):
+                    code, output = self.run_exam("--claude", "program")
+                self.assertEqual(code, 1)
+                self.assertIn("belong to another exam file", output)
+            claude.return_value.complete.side_effect = exam.ClaudeError("Claude Code failed with API error 401")
+            with patch("sys.stdin", io.StringIO(saved)):
+                self.assertIn("API error 401", self.run_exam("--claude", "program")[1])
 
     def test_check_needs_no_model(self):
         code, output = self.run_exam("--check")
