@@ -142,7 +142,8 @@ After a merge to `master` that affects answers, `Claude comparison` gives Claude
 the passages that `Answer quality` found for the same questions, and writes the totals to
 the run summary. The passages, prompts and measures are the same. The conditions are not
 fully equal: Haiku 5.5 thinks before it answers (low effort) and has no short output limit,
-Qwen does neither, and Claude Code adds a few lines of its own to each request. It is not a
+Qwen does neither, and Claude Code adds a few lines of its own to each request. A code block
+around the output is removed. Other malformed outputs are shown in the job log. It is not a
 merge gate: the project ships with Qwen, so Qwen stays the model that `Answer quality`
 checks. No Claude results are recorded yet. Claude's answers vary between runs, so
 compare several before setting limits.
@@ -154,7 +155,7 @@ the token away from everything that does not need it:
 - It runs only for merged code. A pull request could change the code to read the token.
 - It installs no Python packages. Search and reranking run in another job without the token.
 - Claude Code has no tools, runs in an empty directory and sees no other secrets of the job.
-  The program never prints its output, only the API error code.
+  When a call fails, only the API error code is printed, never the output.
 
 The token is a repository secret, so anyone who can push a branch here could still write a
 workflow that reads it. Pull requests from forks cannot.
