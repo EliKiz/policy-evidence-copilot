@@ -1,6 +1,7 @@
 """Serve one local policy corpus through a single CPU inference worker."""
 
 from contextlib import asynccontextmanager
+from datetime import datetime, timedelta, timezone
 from hmac import compare_digest
 import json
 import logging
@@ -15,10 +16,11 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import Headers, UploadFile
 
+from policy_copilot import tracing
 from policy_copilot.access import EVERYONE, ROLE
 from policy_copilot.model_answers import CORPUS, ContextLimitError, PolicyQA
 from policy_copilot.indexing import IndexJobs, redis_client
@@ -31,6 +33,7 @@ from policy_copilot.web_library import (
 logger = logging.getLogger("policy.api")
 
 WEB = Path(__file__).parent / "web"
+MAX_RATED_ANSWERS = 1000
 LOCAL_HOST = re.compile(r"(?:localhost|127\.0\.0\.1|\[::1\])(?::[0-9]{1,5})?", re.I)
 
 
@@ -187,6 +190,21 @@ class WebAnswer(BaseModel):
     citations: list[Citation]
     before: list[Citation]
     after: list[Citation]
+    answer_id: str | None = None
+
+
+class Rating(BaseModel):
+    # Fixed reasons only: free text would invite personal data.
+    model_config = ConfigDict(extra="forbid")
+    answer_id: str = Field(strict=True, max_length=100)
+    helpful: bool = Field(strict=True)
+    reason: Literal["other product", "incomplete", "answer exists", "unclear question"] | None = None
+
+    @model_validator(mode="after")
+    def reason_explains_a_problem(self):
+        if self.helpful and self.reason:
+            raise ValueError("Only an unhelpful answer has a reason")
+        return self
 
 
 class Document(BaseModel):
@@ -218,7 +236,7 @@ async def lifespan(app: FastAPI):
     jobs = IndexJobs(redis_client(url)) if url else None
     try:
         yield {"qa": qa, "slot": Lock(), "library": library, "jobs": jobs,
-               "upload_slot": Lock() if jobs else None, "editor_key": key, "role_keys": roles}
+               "upload_slot": Lock() if jobs else None, "editor_key": key, "role_keys": roles, "rateable": {}}
     finally:
         if jobs is not None:
             await run_in_threadpool(jobs.close)
@@ -343,7 +361,7 @@ async def replace_library(request: Request):
             request.state.slot.release()
 
 
-@app.post("/api/ask", response_model=WebAnswer)
+@app.post("/api/ask", response_model=WebAnswer, response_model_exclude_none=True)
 def web_ask(payload: WebQuestion, request: Request):
     role = caller_role(request)
     refuse_personal_data(payload.question)
@@ -359,9 +377,33 @@ def web_ask(payload: WebQuestion, request: Request):
         except Exception as error:
             log_failure(logger, "Unable to answer a question", error)
             raise HTTPException(500, "Unable to answer the question") from error
+        if "answer_id" in result:
+            # The slot is held, so one request at a time changes this.
+            rateable = request.state.rateable
+            rateable[result["answer_id"]] = datetime.now(timezone.utc)
+            if len(rateable) > MAX_RATED_ANSWERS:
+                del rateable[next(iter(rateable))]
         return result
     finally:
         request.state.slot.release()
+
+
+@app.post("/api/ratings", status_code=204)
+def rate(payload: Rating, request: Request):
+    """Store the reader's rating on the Langfuse trace of an answer this server gave."""
+    rateable, key = request.state.rateable, payload.answer_id
+    answered = rateable.get(key)
+    if answered is None:
+        raise HTTPException(404, "This answer can no longer be rated")
+    try:
+        tracing.rate(key, payload.helpful, payload.reason, answered)
+        if key in rateable:
+            # A later rating must be newer, but keep the date of the answer.
+            later = answered + timedelta(milliseconds=1)
+            rateable[key] = later if later.date() == answered.date() else answered
+    except Exception as error:
+        log_failure(logger, "Unable to save a rating", error)
+        raise HTTPException(503, "Unable to save the rating") from error
 
 
 @app.get("/", include_in_schema=False)

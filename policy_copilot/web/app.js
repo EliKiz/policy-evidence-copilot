@@ -273,6 +273,60 @@ function renderAnswer(question, data) {
     citations.append(element("p", "empty-state", "No supporting citations were returned."));
   }
   area.append(citations);
+  if (typeof data.answer_id === "string") area.append(ratingForm(data));
+}
+
+function ratingForm(data) {
+  const box = element("div", "rating");
+  box.dataset.testid = "rating";
+  const status = element("span", "rating-status");
+  status.setAttribute("role", "status");
+  const reasons = element("div", "rating-row");
+  reasons.hidden = true;
+  reasons.setAttribute("role", "group");
+  reasons.setAttribute("aria-label", "What went wrong?");
+  let saving = false;
+  const choices = (row, options) => options.forEach(([label, rating]) => {
+    const button = element("button", "access-button", label);
+    button.type = "button";
+    button.setAttribute("aria-pressed", "false");
+    button.addEventListener("click", async () => {
+      // One at a time: two requests could arrive in the wrong order.
+      if (saving) return;
+      saving = true;
+      status.textContent = "Saving…";
+      try {
+        await request("/api/ratings", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ answer_id: data.answer_id, ...rating })
+        });
+        box.querySelectorAll("button").forEach((other) => {
+          if (row.contains(other) || !rating.reason) other.setAttribute("aria-pressed", String(other === button));
+        });
+        reasons.hidden = rating.helpful;
+        status.textContent = rating.helpful || rating.reason ? "Thank you." : "Saved. What went wrong?";
+      } catch (error) {
+        status.textContent = error.message;
+      } finally {
+        saving = false;
+      }
+    });
+    row.append(button);
+  });
+  const main = element("div", "rating-row");
+  main.setAttribute("role", "group");
+  main.setAttribute("aria-label", "Was this helpful?");
+  main.append(element("span", "", "Was this helpful?"));
+  choices(main, [["Yes", { helpful: true }], ["No", { helpful: false }]]);
+  choices(reasons, [
+    ...(data.status === "answered"
+      ? [["It is about another product", "other product"], ["It is incomplete", "incomplete"]]
+      : [["The documents have the answer", "answer exists"]]),
+    ["My question was unclear", "unclear question"]
+  ].map(([label, reason]) => [label, { helpful: false, reason }]));
+  main.append(status);
+  box.append(main, reasons);
+  return box;
 }
 
 async function askQuestion(event) {

@@ -314,7 +314,7 @@ said and how long each step took. It is off until you set the keys.
 
 Run Langfuse on your own machine from a separate folder, with the
 [official Compose file](https://langfuse.com/self-hosting/deployment/docker-compose).
-The Python package here needs Langfuse 4. Create a project in its web interface, then:
+The Python package here needs Langfuse 4.59 or newer. Create a project in its web interface, then:
 
 ```sh
 python -m pip install -r requirements/api.txt  # includes the Langfuse package
@@ -327,6 +327,17 @@ python -m evaluation.answers --output report.json
 An evaluation run becomes one session. Each answerable question gets the score
 `complete answer` and each unanswerable one `correct refusal`, counted as in the
 quality gate. Compare the averages of two sessions to compare two models.
+
+On the page, "Was this helpful?" appears below each answer while Langfuse is on. The rating
+becomes the score `helpful to the reader` on the trace of that answer, with one of four
+fixed reasons as its comment. There is no free text, because people would write customer
+details there. A second click replaces the first. If Langfuse does not accept the rating,
+the page says so. After a restart, or 1,000 newer answers,
+an answer can no longer be rated.
+
+To find weak spots, filter the traces by this score at 0. Check each one, then add the real
+mistakes as labeled development questions. Do not use the share of "Yes" as a measure of
+correctness: a reader may like a confident answer without knowing that it is wrong.
 
 The API and the command line send traces with the same variables. For the Compose API
 on a Mac or Windows, use `http://host.docker.internal:3000` as the address.

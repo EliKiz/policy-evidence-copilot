@@ -84,6 +84,73 @@ def compose(*args):
     subprocess.run(["docker", "compose", *args], cwd=ROOT, check=True)
 
 
+def check_ratings(browser):
+    """Rate stubbed answers, because Compose runs without Langfuse here."""
+    page = browser.new_page(viewport=DESKTOP)
+    page.goto(URL, wait_until="networkidle")
+    sent, reply = [], {"status": 204}
+    answer = {"answer": "Text.", "citations": [], "before": [], "after": []}
+
+    def rate(route):
+        sent.append(route.request.post_data_json)
+        if reply.get("wait"):
+            page.wait_for_timeout(300)
+        route.fulfill(**{key: value for key, value in reply.items() if key != "wait"})
+
+    page.route("**/api/ratings", rate)
+    rating = page.get_by_test_id("rating")
+
+    def show(**fields):
+        page.unroute("**/api/ask")
+        page.route("**/api/ask", lambda route: route.fulfill(json={**answer, **fields}))
+        page.locator("#question").fill("Stubbed question")
+        page.locator("#ask-button").click()
+        expect(page.get_by_test_id("answer-status")).to_have_text(fields["status"])
+
+    def button(name):
+        return rating.get_by_role("button", name=name, exact=True)
+
+    show(status="answered")
+    expect(rating).to_have_count(0)
+
+    show(status="answered", answer_id="a1")
+    expect(button("It is incomplete")).to_be_hidden()
+    button("No").click()
+    expect(button("It is incomplete")).to_be_visible()
+    expect(button("No")).to_have_attribute("aria-pressed", "true")
+    button("It is about another product").click()
+    expect(rating).to_contain_text("Thank you.")
+    expect(button("No")).to_have_attribute("aria-pressed", "true")
+    screenshot(page, "desktop-rating")
+    button("Yes").click()
+    expect(button("It is incomplete")).to_be_hidden()
+    expect(button("No")).to_have_attribute("aria-pressed", "false")
+    assert sent == [{"answer_id": "a1", "helpful": False},
+                    {"answer_id": "a1", "helpful": False, "reason": "other product"},
+                    {"answer_id": "a1", "helpful": True}], sent
+
+    # A second click while saving must not overtake the first.
+    sent.clear()
+    reply["wait"] = True
+    button("No").click()
+    button("Yes").click()
+    expect(rating).to_contain_text("What went wrong?")
+    assert [body["helpful"] for body in sent] == [False], sent
+    del reply["wait"]
+
+    show(status="rejected", answer_id="a2")
+    reply.update(status=503, json={"detail": "Unable to save the rating"})
+    button("No").click()
+    expect(rating).to_contain_text("Unable to save the rating")
+    expect(button("No")).to_have_attribute("aria-pressed", "false")
+    reply.clear()
+    reply["status"] = 204
+    button("No").click()
+    expect(button("The documents have the answer")).to_be_visible()
+    expect(button("It is incomplete")).to_have_count(0)
+    page.close()
+
+
 def main():
     ARTIFACTS.mkdir(exist_ok=True)
     queries = json.loads((ROOT / "data/retrieval_v2/queries.json").read_text())
@@ -131,6 +198,8 @@ def main():
         expect(page.locator("#access-error")).to_contain_text("Unknown access key")
         expect(role).to_have_text("everyone")
         expect(documents).not_to_contain_text("Fee waivers")
+
+        check_ratings(browser)
 
         # Hold the worker to make the queued state and old-library availability deterministic.
         previous = library()
