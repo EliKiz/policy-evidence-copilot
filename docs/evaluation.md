@@ -144,7 +144,8 @@ same questions, `Claude comparison` gives them to Claude Haiku 5.5 and writes th
 the run summary. The passages, prompts and measures are the same. The conditions are not
 fully equal: Haiku 5.5 thinks before it answers (low effort) and has no short output limit,
 Qwen does neither, and Claude Code adds a few lines of its own to each request. A code block
-around the output is removed. Other malformed outputs are shown in the job log. It is not a
+around the output is removed. The job log shows other malformed outputs and every development
+question without a complete answer, but nothing about single held-out questions. It is not a
 merge gate: the project ships with Qwen, so Qwen stays the model that `Answer quality`
 checks. No Claude results are recorded yet. Claude's answers vary between runs, so
 compare several before setting limits.
