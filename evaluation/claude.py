@@ -1,44 +1,99 @@
-"""Claude as the answer model, for the comparison run in CI only. The product never calls it."""
+"""Answer the questions of a saved report with Claude, from the passages found in that run.
 
+For the comparison in CI only. The product never calls Claude.
+"""
+
+import argparse
 import json
 import os
+from pathlib import Path
+import re
+import subprocess
+import tempfile
 import time
-from urllib.error import HTTPError, URLError
-from urllib.request import Request, urlopen
+
+from evaluation.answers import evaluate_answers
+from evaluation.retrieval import load_dataset, original_ids
+from policy_copilot.lexical import Hit
+from policy_copilot.model_answers import answer_from_evidence
 
 
-URL = "https://api.anthropic.com/v1/messages"
+class ClaudeCode:
+    """One Claude Code run without tools for each model call, paid by the subscription."""
 
-
-class ClaudeModel:
-    def __init__(self, name):
-        self.name = name
-        self.key = os.environ.get("ANTHROPIC_API_KEY", "").strip()
-        if not self.key:
-            raise ValueError("Set ANTHROPIC_API_KEY to evaluate a Claude model")
+    def __init__(self, program, name):
+        self.program, self.name = program, name
+        # Accept a token copied with spaces or its export prefix, as the review workflow does.
+        token = re.sub(r"^\s*(export\s+)?CLAUDE_CODE_OAUTH_TOKEN\s*=", "", os.environ.get("CLAUDE_CODE_OAUTH_TOKEN", ""))
+        self.token = re.sub(r"[\s'\"]", "", token)
+        if not self.token:
+            raise ValueError("Set CLAUDE_CODE_OAUTH_TOKEN")
         self.usage = {"calls": 0, "input_tokens": 0, "output_tokens": 0}
 
     def complete(self, instruction, data, limit):
-        # Without this field Claude thinks first and spends the short output limit on it.
-        # Haiku 5.5 can turn thinking off, Sonnet 5.6 and Opus 5.6 answer with error 400.
-        body = {"model": self.name, "max_tokens": limit, "thinking": {"type": "disabled"}, "system": instruction,
-                "messages": [{"role": "user", "content": json.dumps(data, ensure_ascii=False)}]}
-        request = Request(URL, data=json.dumps(body).encode(), headers={
-            "Content-Type": "application/json", "x-api-key": self.key, "anthropic-version": "2026-10-21"})
-        for wait in (2, 8, 30, 60, None):
-            try:
-                with urlopen(request, timeout=60) as response:
-                    reply = json.load(response)
+        for wait in (10, 60, None):
+            reply = self.run(instruction, json.dumps(data, ensure_ascii=False))
+            if reply.get("is_error") is False:
                 break
-            except HTTPError as error:
-                if wait is None or error.code != 429 and error.code < 500:
-                    detail = error.read(500).decode(errors="replace")
-                    raise RuntimeError(f"Claude API error {error.code}: {detail}") from None
-            except (URLError, TimeoutError, ConnectionError):
-                if wait is None:
-                    raise
+            if wait is None:
+                # Never show the output itself. The log is public.
+                code = re.search(r"API error: (\d{3})\b", str(reply.get("result")), re.I)
+                raise RuntimeError(f"Claude Code failed{f' with API error {code[1]}' if code else ''}")
             time.sleep(wait)
         self.usage["calls"] += 1
-        for field in ("input_tokens", "output_tokens"):
-            self.usage[field] += reply["usage"][field]
-        return "".join(block["text"] for block in reply["content"] if block["type"] == "text").strip()
+        for field, count in reply["usage"].items():
+            if field == "output_tokens":
+                self.usage[field] += count
+            elif field in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"):
+                self.usage["input_tokens"] += count
+        return reply["result"].strip()
+
+    def run(self, instruction, prompt):
+        with tempfile.TemporaryDirectory() as home:
+            try:
+                done = subprocess.run(
+                    [self.program, "-p", "--safe-mode", "--model", self.name, "--max-turns", "1",
+                     "--no-session-persistence", "--tools", "", "--strict-mcp-config",
+                     "--mcp-config", '{"mcpServers":{}}', "--output-format", "json", "--system-prompt", instruction],
+                    input=prompt, capture_output=True, text=True, timeout=120, cwd=home,
+                    env={"PATH": os.environ["PATH"], "HOME": home, "CLAUDE_CODE_OAUTH_TOKEN": self.token,
+                         "MAX_THINKING_TOKENS": "0", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"},
+                )
+                reply = json.loads(done.stdout)
+            except (subprocess.TimeoutExpired, ValueError):
+                return {}
+        return reply if isinstance(reply, dict) else {}
+
+
+class SavedSearch:
+    """Answers from the ranked passages of a report instead of searching again."""
+
+    def __init__(self, passages, report, model):
+        self.texts = {passage["id"]: passage["text"] for passage in passages}
+        self.rows = {row["question"]: row for row in report["queries"]}
+        self.model = model
+
+    def answer(self, question, *, include_rankings, diagnose_rejections):
+        found = {name: self.rows[question][name] for name in ("dense_top_five", "reranked_top_five")}
+        hits = [Hit(source, self.texts[source], 0.0) for source in found["reranked_top_five"]]
+        return {**answer_from_evidence(question, hits, self.model, diagnose_rejections=diagnose_rejections,
+                                       dense_first=next(iter(found["dense_top_five"]), None)), **found}
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("program", help="Path of the Claude Code command")
+    parser.add_argument("model")
+    parser.add_argument("report", type=Path, help="Report of evaluation.answers")
+    parser.add_argument("output", type=Path)
+    args = parser.parse_args(argv)
+    saved = json.loads(args.report.read_text(encoding="utf-8"))
+    corpus, labels = load_dataset(split=saved["split"])
+    claude = ClaudeCode(args.program, args.model)
+    report = evaluate_answers(labels, SavedSearch(corpus["passages"], saved, claude), original_ids(corpus))
+    report.update(model={"name": claude.name}, usage=claude.usage)
+    args.output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+
+
+if __name__ == "__main__":
+    main()

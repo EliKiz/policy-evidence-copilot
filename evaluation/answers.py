@@ -5,7 +5,6 @@ from datetime import datetime, timezone
 import json
 from pathlib import Path
 
-from evaluation.claude import ClaudeModel
 from evaluation.coverage import audit
 from evaluation.retrieval import load_dataset, original_ids
 from policy_copilot import tracing
@@ -64,15 +63,11 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--split", choices=("development", "held-out"), default="development")
-    parser.add_argument("--claude", metavar="MODEL", help="Ask this Claude model instead of the local one")
     args = parser.parse_args(argv)
     corpus, labels = load_dataset(split=args.split)
-    claude = ClaudeModel(args.claude) if args.claude else None
-    qa = PolicyQA(corpus["passages"], model=claude)
+    qa = PolicyQA(corpus["passages"])
     with tracing.session(f"{args.split} {datetime.now(timezone.utc):%Y-%m-%d %H:%M:%S}"):
         report = evaluate_answers(labels, qa, original_ids(corpus))
-    if claude:
-        report.update(model={"name": claude.name}, usage=claude.usage)
     output = json.dumps(report, indent=2)
     if args.output:
         args.output.write_text(output + "\n", encoding="utf-8")
