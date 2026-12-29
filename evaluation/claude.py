@@ -1,6 +1,6 @@
 """Answer the questions of a saved retrieval comparison with Claude, from the passages found there.
 
-For the comparison in CI only. The product never calls Claude.
+For the comparison in CI and the closed exam. The product never calls Claude.
 """
 
 import argparse
@@ -18,6 +18,10 @@ from policy_copilot.lexical import Hit
 from policy_copilot.model_answers import answer_from_evidence
 
 
+class ClaudeError(RuntimeError):
+    """A failure of Claude Code. The message never contains its output."""
+
+
 class ClaudeCode:
     """One Claude Code run without tools for each model call, paid by the subscription."""
 
@@ -27,7 +31,7 @@ class ClaudeCode:
         token = re.sub(r"^\s*(export\s+)?CLAUDE_CODE_OAUTH_TOKEN\s*=", "", os.environ.get("CLAUDE_CODE_OAUTH_TOKEN", ""))
         self.token = re.sub(r"[\s'\"]", "", token)
         if not self.token:
-            raise ValueError("Set CLAUDE_CODE_OAUTH_TOKEN")
+            raise ClaudeError("Set CLAUDE_CODE_OAUTH_TOKEN")
         self.usage = {"calls": 0, "input_tokens": 0, "output_tokens": 0}
         self.malformed = []
 
@@ -36,10 +40,9 @@ class ClaudeCode:
             reply = self.run(instruction, json.dumps(data, ensure_ascii=False))
             if reply.get("is_error") is False and isinstance(reply.get("result"), str):
                 break
-            if wait is None:
-                # Never show the output itself. The log is public.
-                code = re.search(r"API error: (\d{3})\b", str(reply.get("result")), re.I)
-                raise RuntimeError(f"Claude Code failed{f' with API error {code[1]}' if code else ''}")
+            code = re.search(r"API error: (\d{3})\b", str(reply.get("result")), re.I)
+            if wait is None or code and code[1] in ("401", "403"):
+                raise ClaudeError(f"Claude Code failed{f' with API error {code[1]}' if code else ''}")
             time.sleep(wait)
         self.usage["calls"] += 1
         for field, count in reply["usage"].items():
@@ -71,13 +74,11 @@ class ClaudeCode:
 
 
 class SavedSearch:
-    """Answers from the ranked passages of a retrieval comparison instead of searching again."""
+    """Answers from passages found earlier: {question: {"dense_top_five": [ID], "reranked_top_five": [ID]}}."""
 
-    def __init__(self, passages, report, model):
+    def __init__(self, passages, found, model):
         self.texts = {passage["id"]: passage["text"] for passage in passages}
-        self.found = {
-            before["question"]: {"dense_top_five": before["top_five"], "reranked_top_five": after["top_five"]}
-            for before, after in zip(report["dense"]["queries"], report["dense_reranked"]["queries"], strict=True)}
+        self.found = found
         self.model = model
 
     def answer(self, question, *, include_rankings, diagnose_rejections):
@@ -96,8 +97,10 @@ def main(argv=None):
     args = parser.parse_args(argv)
     saved = json.loads(args.report.read_text(encoding="utf-8"))
     corpus, labels = load_dataset(split=saved["dense"]["split"])
+    found = {before["question"]: {"dense_top_five": before["top_five"], "reranked_top_five": after["top_five"]}
+             for before, after in zip(saved["dense"]["queries"], saved["dense_reranked"]["queries"], strict=True)}
     claude = ClaudeCode(args.program, args.model)
-    report = evaluate_answers(labels, SavedSearch(corpus["passages"], saved, claude), original_ids(corpus))
+    report = evaluate_answers(labels, SavedSearch(corpus["passages"], found, claude), original_ids(corpus))
     report.update(model={"name": claude.name}, usage=claude.usage, malformed_outputs=claude.malformed)
     args.output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
 

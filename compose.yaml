@@ -107,6 +107,28 @@ services:
       POLICY_LLM_URL: ${POLICY_LLM_URL:-http://llm:8080}
       POLICY_LLM_MODEL: ${POLICY_LLM_MODEL:-Qwen3.5-4B-Q4_K_M.gguf}
       TZ: ${TZ:-UTC}
+  # The exam with Claude, see evaluation/exam_claude.sh. Nothing is written to a disk.
+  exam-claude:
+    profiles: [exam]
+    build:
+      context: .
+      dockerfile: evaluation/claude.Dockerfile
+    read_only: true
+    tmpfs:
+      - /tmp
+    volumes:
+      - ./evaluation:/app/evaluation:ro
+      - ./policy_copilot:/app/policy_copilot:ro
+      - ./data:/app/data:ro
+      - type: bind
+        source: ${POLICY_EXAM_FILE:-/dev/null}
+        target: /exam.json
+        read_only: true
+        bind:
+          create_host_path: false
+    environment:
+      CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:-}
+      TZ: ${TZ:-UTC}
 
 volumes:
   llm:

@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from evaluation import claude
-from evaluation.claude import ClaudeCode
+from evaluation.claude import ClaudeCode, ClaudeError
 from evaluation.coverage import audit
 from evaluation.retrieval import load_dataset
 from policy_copilot.model_answers import SELECT
@@ -48,7 +48,7 @@ class ClaudeCodeTests(unittest.TestCase):
         broken = subprocess.CompletedProcess([], 1, "", TOKEN)
         self.run_cli.side_effect = [reply(None), subprocess.TimeoutExpired("claude", 120), reply("YES")]
         self.assertEqual(ClaudeCode("claude", "m").complete("Rule", {}, 6), "YES")
-        self.run_cli.side_effect = [reply(f"API Error: 401 {TOKEN}", is_error=True)] * 3
+        self.run_cli.side_effect = [reply(f"API Error: 401 {TOKEN}", is_error=True)]  # A rejected token is not retried.
         with self.assertRaises(RuntimeError) as caught:
             ClaudeCode("claude", "m").complete("Rule", {}, 6)
         self.assertEqual(str(caught.exception), "Claude Code failed with API error 401")
@@ -67,7 +67,7 @@ class ClaudeCodeTests(unittest.TestCase):
     def test_cleans_a_copied_token_and_needs_one(self):
         with patch.dict("os.environ", CLAUDE_CODE_OAUTH_TOKEN=f"export CLAUDE_CODE_OAUTH_TOKEN='{TOKEN}\n'"):
             self.assertEqual(ClaudeCode("claude", "m").token, TOKEN)
-        with patch.dict("os.environ", CLAUDE_CODE_OAUTH_TOKEN=" "), self.assertRaises(ValueError):
+        with patch.dict("os.environ", CLAUDE_CODE_OAUTH_TOKEN=" "), self.assertRaises(ClaudeError):
             ClaudeCode("claude", "m")
 
     def test_answers_from_the_saved_passages_without_searching(self):
