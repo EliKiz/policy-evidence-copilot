@@ -8,6 +8,9 @@ ROLE = re.compile(r"[a-z][a-z0-9-]{0,39}")
 
 def allowed_roles(passage):
     """Return the roles of a passage. Unclear roles stop the start instead of opening a document."""
+    # A misspelled field name would otherwise open the passage to everyone.
+    if any("role" in str(field).lower() and field != "allowed_roles" for field in passage):
+        raise ValueError(f"The field for roles is allowed_roles, check {passage['id']}")
     if "allowed_roles" not in passage:
         return (EVERYONE,)
     roles = passage["allowed_roles"]

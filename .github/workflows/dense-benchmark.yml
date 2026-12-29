@@ -8,6 +8,7 @@ on:
       - 'evaluation/metrics.py'
       - 'policy_copilot/lexical.py'
       - 'policy_copilot/validity.py'
+      - 'policy_copilot/access.py'
       - 'policy_copilot/dense_retrieval.py'
       - 'policy_copilot/reranking.py'
       - 'requirements/embeddings.txt'
@@ -37,6 +38,7 @@ jobs:
             'evaluation/metrics.py' \
             'policy_copilot/lexical.py' \
             'policy_copilot/validity.py' \
+            'policy_copilot/access.py' \
             'policy_copilot/dense_retrieval.py' \
             'policy_copilot/reranking.py' \
             'requirements/embeddings.txt' \

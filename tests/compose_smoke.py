@@ -32,7 +32,7 @@ def check_access():
             names = {row["name"] for row in json.load(response)["documents"]}
         result = ask(question, headers)
         cited = source in {citation["source"] for citation in result["citations"]}
-        if (source.split("#")[0] in names) != allowed or cited != allowed or ("100 dollars" in result["answer"]) != allowed:
+        if (source.split("#")[0] in names) != allowed or cited != allowed or ("waive up to 100 dollars" in result["answer"]) != allowed:
             raise SystemExit(f"Wrong access to {source} for {role}: {result['status']}")
         print(f"Verified access to {source} for {role or 'everyone'}")
 

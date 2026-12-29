@@ -23,7 +23,7 @@ The `POST /v1/answers` endpoint always uses the startup corpus.
 
 This is a local demo without user accounts. Keep the published port
 on loopback and use synthetic documents. Anyone with access to the service
-can view the active library and its excerpts. Uploads are limited to 10 files
+can view the active library and its excerpts, except passages limited to a role. Uploads are limited to 10 files
 of 5 MiB each and 2,000 passages per library. Scanned PDFs require OCR before
 upload. When running Uvicorn directly, install `requirements/pdf.txt` to
 enable PDF uploads.
@@ -93,7 +93,8 @@ What this does not cover:
 - A key stands for a role, not for a person. A real deployment takes the role from the
   company login and logs who asked.
 - Uploaded files have no roles. Everyone can read them, and an upload replaces the whole
-  library, limited documents included.
+  library on the page, limited documents included. `/v1/answers` keeps the startup corpus
+  with its roles.
 - Langfuse stores questions and source IDs of all roles. Limit access to it.
 - Someone with access to the server, its volumes or Qdrant can read every passage.
 
@@ -296,7 +297,8 @@ curl -H 'Content-Type: application/json' http://127.0.0.1:8000/v1/answers \
 To use [local files](#ask-about-local-files), run ingestion first and set
 `POLICY_CORPUS=.rag-cache/local-corpus.json` in the server environment.
 Restart after updating the corpus. Keep this unauthenticated demo on
-loopback. Anyone with access can read excerpts from the configured corpus.
+loopback. Anyone with access can read excerpts from the configured corpus,
+except passages limited to a role.
 
 For offline API tests, install `requirements/api-test.txt` (includes HTTPX
 for the in-process test client) and run

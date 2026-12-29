@@ -3,7 +3,7 @@
 const $ = (id) => document.getElementById(id);
 const state = {
   roleKey: "", revision: null, demo: false, asking: false, uploading: false, jobId: null,
-  askSequence: 0, librarySequence: 0
+  roleSequence: 0, askSequence: 0, librarySequence: 0
 };
 const names = {
   access: "Account access", accounts: "Accounts", address: "Address changes",
@@ -125,31 +125,39 @@ function roleHeaders() {
 async function changeRole(event) {
   event.preventDefault();
   const key = $("access-key").value;
+  const sequence = ++state.roleSequence;
+  const problem = (text) => {
+    $("access-error").textContent = text;
+    $("access-error").hidden = !text;
+  };
   $("access-key").value = "";
-  $("access-error").hidden = true;
-  let problem = "";
+  problem("");
   // Hide what the previous role could see before anything else happens.
   invalidateAnswers();
+  $("access-role").textContent = "loading";
+  $("doc-count").textContent = "—";
+  $("chunk-count").textContent = "";
   $("document-list").replaceChildren(element("li", "empty-library", "Loading documents…"));
   // A header can carry only these characters.
   state.roleKey = /^[\x21-\x7e]*$/.test(key) ? key : "";
-  if (state.roleKey !== key) problem = "Check the access key. You now see the public rules.";
-  const applied = state.roleKey;
+  let message = state.roleKey === key ? "" : "Check the access key. You now see the public rules.";
   try {
-    await refreshLibrary();
-  } catch (error) {
-    if (state.roleKey !== applied) return;
-    if (error.status !== 401) {
-      $("access-error").textContent = "Could not load the library. Please try again.";
-      $("access-error").hidden = false;
-      return;
+    try {
+      await refreshLibrary();
+    } catch (error) {
+      if (sequence !== state.roleSequence || error.status !== 401) throw error;
+      state.roleKey = "";
+      message = "Unknown access key. You now see the public rules.";
+      await refreshLibrary();
     }
-    state.roleKey = "";
-    problem = "Unknown access key. You now see the public rules.";
-    await refreshLibrary().catch(() => {});
+  } catch {
+    message = "Could not load the library. Please try again.";
+    if (sequence === state.roleSequence) {
+      $("access-role").textContent = "unknown";
+      $("document-list").replaceChildren();
+    }
   }
-  $("access-error").textContent = problem;
-  $("access-error").hidden = !problem;
+  if (sequence === state.roleSequence) problem(message);
 }
 
 async function refreshLibrary() {
@@ -354,7 +362,8 @@ async function uploadFiles(fileList) {
     } else {
       // Invalidate any older library request before applying a synchronous upload.
       state.librarySequence++;
-      renderLibrary(data);
+      // Uploaded files are public, but the caller keeps the role.
+      renderLibrary({ ...data, role: state.roleKey && $("access-role").textContent });
       invalidateAnswers();
       $("question").value = "";
       indexingStatus("Indexing complete. The new library is ready.", "complete");

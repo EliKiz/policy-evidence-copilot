@@ -69,6 +69,9 @@ class AccessTests(unittest.TestCase):
         for roles in (None, [], "compliance", ["everyone"], ["Compliance"], [1], [""]):
             with self.subTest(roles=roles), self.assertRaisesRegex(ValueError, "rule#1"):
                 allowed_roles({"id": "rule#1", "allowed_roles": roles})
+        for field in ("allowed_role", "allowed-roles", "Allowed_Roles", "allowed_roles ", "roles"):
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, "rule#1"):
+                allowed_roles({"id": "rule#1", field: ["compliance"]})
         self.assertFalse(visible(("compliance",), None))
 
     def test_a_saved_library_keeps_its_roles(self):
