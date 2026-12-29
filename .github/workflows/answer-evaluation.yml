@@ -210,9 +210,13 @@ jobs:
               + "\(.[0].unverified_outputs) malformed, "
               + "\(.[0].usage.calls) calls, \(.[0].usage.input_tokens) input and \(.[0].usage.output_tokens) output tokens\n"' \
               "$report" "$RUNNER_TEMP/claude/$split-coverage.json" | tee -a "$GITHUB_STEP_SUMMARY"
-            # Synthetic questions and documents only, so these can be shown.
-            jq -r '.malformed_outputs[] | "Malformed: " + tojson' "$report"
           done
+          # Development questions only: prompts are tuned on what this shows. The dataset is synthetic.
+          report="$RUNNER_TEMP/claude/development"
+          jq -r '.malformed_outputs[] | "Malformed: " + tojson' "$report.json"
+          jq -r '(.withheld[] | "Refused: " + tojson),
+            (.queries[] | select(.status == "answered" and (.missing != [] or (.exact_sources | not)))
+              | "Not exact: " + ({id, missing, additional} | tojson))' "$report-coverage.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: riverglass-answer-report-claude
