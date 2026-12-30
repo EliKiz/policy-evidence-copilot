@@ -18,6 +18,18 @@ class StubEncoder:
 
 
 class RetrievalBenchmarkTests(unittest.TestCase):
+    def test_physical_copies_take_positions_without_duplicate_credit(self):
+        corpus = {"version": "v1", "passages": [{"id": "a"}, {"id": "b"}, {"id": "c"},
+                  {"id": "a2", "duplicate_of": "a"}, {"id": "b2", "duplicate_of": "b"}]}
+        labels = {"split": "development", "queries": [
+            {"id": "q", "question": "When?", "relevant_ids": ["b", "c"]}]}
+        ranking = [["a", "a2", "b2", "b"]]
+        report = build_report(corpus, labels, "lexical", ranking, ranking)
+        self.assertEqual(report["queries"][0]["reciprocal_rank_at_5"], 1 / 3)
+        self.assertEqual(report["ranking"]["mrr_at_5"], 1 / 3)
+        self.assertEqual(report["ranking"]["recall_at_5"], 0.5)
+        self.assertEqual(report["ranking"]["candidate_recall_at_20"], 0.5)
+
     def test_development_gate_limits_questions_that_miss_relevant_passages(self):
         corpus = {"version": "v1", "passages": [{"id": key} for key in "abcdef"]
                   + [{"id": "copy of b", "duplicate_of": "b"}]}

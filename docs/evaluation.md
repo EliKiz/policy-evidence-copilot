@@ -91,19 +91,22 @@ The second command checks that each answer shows every required sentence.
 
 | Held-out questions | Hit@5 | Recall@5 | MRR@5 | Mean latency |
 |---|---:|---:|---:|---:|
-| Lexical | 87.5% | 84.4% | 0.781 | 0.40 ms |
+| Lexical | 87.5% | 84.4% | 0.771 | 0.40 ms |
 | MiniLM vectors | 100% | 100% | 0.969 | 11.54 ms |
-| MiniLM vectors + cross-encoder | 100% | 100% | 0.922 | 102.14 ms |
+| MiniLM vectors + cross-encoder | 100% | 100% | 0.911 | 102.14 ms |
 
 | Development questions | Hit@5 | Recall@5 | MRR@5 | Mean latency |
 |---|---:|---:|---:|---:|
-| Lexical | 83.6% | 81.5% | 0.678 | 0.38 ms |
-| MiniLM vectors | 93.2% | 91.8% | 0.884 | 11.26 ms |
-| MiniLM vectors + cross-encoder | 100% | 99.3% | 0.964 | 86.42 ms |
+| Lexical | 83.6% | 81.5% | 0.675 | 0.38 ms |
+| MiniLM vectors | 93.2% | 91.8% | 0.881 | 11.26 ms |
+| MiniLM vectors + cross-encoder | 100% | 99.3% | 0.963 | 86.42 ms |
 
-From the [same day](https://github.com/EliKiz/policy-evidence-copilot/actions/runs/51898352377). Hit@5 is the share of questions with a relevant passage
+Latencies come from the [original run](https://github.com/EliKiz/policy-evidence-copilot/actions/runs/51898352377). Hit@5 is the share of questions with a relevant passage
 in the first five. Recall@5 is the share of all relevant passages found there.
-MRR@5 rewards placing the first one higher. A copy takes up one of the five places.
+MRR@5 uses the actual rank of the first relevant result. The scores above
+were recomputed on the same splits. Each distinct copy takes up a place:
+if two copies precede the first relevant result at rank three, its reciprocal
+rank is 1/3. Copies of a relevant passage earn recall credit only once.
 
 To see which questions changed, run the comparison with `--rerank` and read
 `dense_reranked.evidence_changes_at_5`. Each entry lists the relevant passage
@@ -113,7 +116,7 @@ evidence can change MRR without producing an entry.
 
 On the development set, reranking brought missing evidence into the top five
 for q04, q05, q10, q45, q46 and q72 without dropping any labeled evidence. On the
-held-out set, the evidence stayed the same and MRR fell from 0.969 to 0.922.
+held-out set, the evidence stayed the same and MRR fell from 0.969 to 0.911.
 
 ```sh
 python -m evaluation.retrieval --retriever compare --rerank --split held-out

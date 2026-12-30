@@ -161,10 +161,8 @@ def build_report(corpus, labels, method, candidate_ids, ranked_ids):
             "top_five": ranked[:5],
         }
         if relevant:
-            # Cut before mapping: a copy of a passage still takes up one of the five places.
-            top_five = [originals[source] for source in ranked[:5]]
-            answerable.append((top_five, relevant, [originals[source] for source in candidates]))
-            row.update(ranking_metrics(top_five, relevant))
+            answerable.append((ranked[:5], relevant, candidates))
+            row.update(ranking_metrics(ranked[:5], relevant, originals=originals))
         else:
             row["has_candidates"] = bool(candidates)
             with_candidates += row["has_candidates"]
@@ -178,7 +176,7 @@ def build_report(corpus, labels, method, candidate_ids, ranked_ids):
         "answerable_count": len(answerable),
         "unanswerable_count": len(rows) - len(answerable),
         "unanswerable_with_candidates": with_candidates,
-        "ranking": summarize_rankings(answerable),
+        "ranking": summarize_rankings(answerable, originals=originals),
         "queries": rows,
     }
 
