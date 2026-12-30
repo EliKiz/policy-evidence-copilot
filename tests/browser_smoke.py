@@ -84,6 +84,22 @@ def compose(*args):
     subprocess.run(["docker", "compose", *args], cwd=ROOT, check=True)
 
 
+def check_next_upload(browser):
+    """A different tab starts the next upload before the first refresh."""
+    page = browser.new_page(viewport=DESKTOP)
+    library_data = {"demo": False, "uploads": True, "role_access": False, "documents": []}
+    revisions = iter([{"revision": "initial", "job_id": "first"}, {"revision": "updated", "job_id": "next"}])
+    page.route("**/api/library", lambda route: route.fulfill(json={**library_data, **next(revisions)}))
+    page.route("**/api/jobs/first", lambda route: route.fulfill(json={"status": "ready"}))
+    page.route("**/api/jobs/next", lambda route: route.fulfill(json={"status": "indexing"}))
+    page.goto(URL)
+    expect(page.get_by_test_id("indexing-status")).to_contain_text("Indexing documents")
+    page.locator("#editor summary").click()
+    page.locator("#editor-key").fill("test-only-editor-key")
+    expect(page.locator("#dropzone")).to_be_disabled()
+    page.close()
+
+
 def check_synchronous_upload(browser):
     """The direct API returns the new library instead of a queued job."""
     page = browser.new_page(viewport=DESKTOP)
@@ -247,6 +263,7 @@ def main():
 
         check_ratings(browser)
         check_synchronous_upload(browser)
+        check_next_upload(browser)
 
         # Hold the worker to make the queued state and old-library availability deterministic.
         previous = library()
