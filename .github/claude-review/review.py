@@ -206,6 +206,10 @@ def number_diff(files: Iterable[dict]) -> Diff:
                 images.append(path)
             elif is_unchanged(file):
                 unchanged.append(path)
+                if file.get("status") == "renamed" and file.get("previous_filename"):
+                    old = json.dumps(file["previous_filename"], ensure_ascii=False)
+                    lines.append(f"FILE {json.dumps(path, ensure_ascii=False)} (renamed from {old}, identical text)")
+                    paths.append(path)
             else:
                 unreviewable.append(path)
             continue
@@ -904,6 +908,10 @@ def rebuild_missing_patches(ctx: Context, pr: dict, files: list[dict], diff: Dif
                                  for path, ref in ((file.get("previous_filename") or file["filename"], base),
                                                    (file["filename"], head)))
                 if before == after:
+                    if file["status"] == "renamed":
+                        if not file.get("previous_filename") or len(after) > MAX_REBUILD_FILE_BYTES or b"\x00" in after:
+                            continue
+                        after.decode("utf-8")  # A binary rename stays unreviewable.
                     result[index] = {**file, "identical": True}
                 continue
             old = "" if file["status"] == "added" else read_text(
@@ -955,12 +963,16 @@ def fetch_context(ctx: Context, head: str, files: list[dict], diff: Diff):
     order = list(texts)
     chosen: dict[str, list[tuple[int, int]] | None] = {}
     budget = MAX_CONTEXT_BYTES
-    for path in sorted(order, key=lambda p: cost(rows[p])):
+    # Allocate edited files and their excerpts first. Identical moves
+    # already have both names in the diff and must not displace any edits.
+    unchanged = set(diff.unchanged)
+    edited = [path for path in order if path not in unchanged]
+    for path in sorted(edited, key=lambda p: cost(rows[p])):
         if cost(rows[path]) <= budget:
             chosen[path] = None
             budget -= cost(rows[path])
     excerpted: list[str] = []
-    for path in order:
+    for path in edited:
         if path in chosen:
             continue
         for margin in EXCERPT_MARGINS:
@@ -973,6 +985,12 @@ def fetch_context(ctx: Context, head: str, files: list[dict], diff: Diff):
                 break
         else:
             skipped.append(f"{labels[path]} (too large)")
+    for path in sorted(unchanged.intersection(order), key=lambda p: (cost(rows[p]), p)):
+        if cost(rows[path]) <= budget:
+            chosen[path] = None
+            budget -= cost(rows[path])
+        else:
+            skipped.append(f"{labels[path]} (rename, no remaining context budget)")
     context = [(path, texts[path]) if chosen[path] is None else (path, texts[path], chosen[path])
                for path in order if path in chosen]
     return context, skipped, excerpted
@@ -1044,6 +1062,9 @@ def prepare(ctx: Context, out_dir: Path, now: dt.datetime) -> str:
         if diff.unreviewable:
             files = rebuild_missing_patches(ctx, pr, files, diff)
             diff = number_diff(files)
+            if len(diff.text.encode()) > MAX_DIFF_BYTES:
+                raise Stop("Diff too large to review",
+                           f"The numbered diff is larger than {MAX_DIFF_BYTES:,} bytes. Split the pull request.")
     except Stop as error:
         body = render_summary(head=head, model=model, title="not completed",
                               lead=f"{error.description}. {error.note} Commit `{head}`.",
