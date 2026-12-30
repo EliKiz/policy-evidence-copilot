@@ -1,0 +1,24 @@
+name: Refresh an existing release draft
+on:
+  push:
+    branches: [master]
+    paths: ['.github/release/candidate.json']
+
+permissions: {}
+jobs:
+  prepare:
+    if: github.repository == 'EliKiz/policy-evidence-copilot'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      contents: write # GitHub requires this permission to edit release drafts.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/release
+      - name: Apply reviewed notes to the unchanged draft only
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIOUS_HEAD: ${{ github.event.before }}
+        run: python3 -I .github/release/prepare.py
