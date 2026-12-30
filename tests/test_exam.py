@@ -1,4 +1,5 @@
 from contextlib import redirect_stderr, redirect_stdout
+import hashlib
 import io
 import json
 import os
@@ -163,6 +164,23 @@ class ExamTests(unittest.TestCase):
             claude.return_value.complete.side_effect = exam.ClaudeError("Claude Code failed with API error 401")
             with patch("sys.stdin", io.StringIO(saved)):
                 self.assertIn("API error 401", self.run_exam("--claude", "program")[1])
+
+    def test_check_fingerprints_the_exact_bytes_it_validated(self):
+        content = "\ufeff" + json.dumps({"questions": self.questions}) + "  "
+        digest = hashlib.sha256(content.encode("utf-8")).hexdigest()[:12]
+        original_open = Path.open
+        reads = []
+
+        def track_reads(path, mode="r", *args, **kwargs):
+            if path.name == "exam.json" and "r" in mode:
+                reads.append(path)
+            return original_open(path, mode, *args, **kwargs)
+
+        with patch.object(Path, "open", track_reads):
+            code, output = self.run_exam("--check", content=content)
+        self.assertEqual(len(reads), 1)
+        self.assertEqual(code, 0)
+        self.assertIn(f"Exam {digest}:", output)
 
     def test_check_needs_no_model(self):
         code, output = self.run_exam("--check")
