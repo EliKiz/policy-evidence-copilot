@@ -237,11 +237,14 @@ class IndexJobs:
                         break
                     passages, vectors = validate_result(raw, names, qa.search.encoder)
                     candidate = make_library(qa, passages, names, vectors)
+                    def can_commit():
+                        return not self.stop.is_set() and time.monotonic() < deadline
+
                     with self.lock:
-                        if self.stop.is_set() or time.monotonic() >= deadline:
+                        if not can_commit() or not persist_library(passages, can_commit):
                             detail = TIMEOUT
                             break
-                        persist_library(passages)
+                        # Once the atomic replace commits, publish the same revision in memory.
                         library["current"] = candidate
                         self.jobs[job] = {"status": "ready", "library": candidate.describe()}
                         self.pending = None

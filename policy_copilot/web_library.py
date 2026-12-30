@@ -65,14 +65,17 @@ def snapshot_path():
     return path
 
 
-def save_snapshot(path, passages):
+def save_snapshot(path, passages, can_commit=None):
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = None
     try:
         with NamedTemporaryFile(mode="w", dir=path.parent, encoding="utf-8", delete=False) as stream:
             temporary = Path(stream.name)
             json.dump({"version": 1, "passages": passages}, stream)
+        if can_commit is not None and not can_commit():
+            return False
         temporary.replace(path)
+        return True
     finally:
         if temporary is not None:
             temporary.unlink(missing_ok=True)
@@ -226,13 +229,15 @@ def make_library(qa, passages, names, vectors=None):
     return Library(indexed, documents, uuid4().hex, False)
 
 
-def persist_library(passages):
+def persist_library(passages, can_commit=None):
+    """Check a queued job immediately before the atomic commit, after serialization."""
     snapshot = snapshot_path()
     if snapshot is not None:
         try:
-            save_snapshot(snapshot, passages)
+            return save_snapshot(snapshot, passages, can_commit)
         except OSError as error:
             raise RuntimeError("Unable to save workspace snapshot") from error
+    return can_commit is None or can_commit()
 
 
 def build_library(qa, files):

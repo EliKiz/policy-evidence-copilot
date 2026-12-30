@@ -118,6 +118,39 @@ class IndexValidationTests(unittest.TestCase):
             with self.subTest(change=change), self.assertRaises((ValueError, TypeError)):
                 validate_result(json.dumps(broken).encode(), ["guide.md"], encoder)
 
+    def test_expiry_during_snapshot_serialization_keeps_both_previous_versions(self):
+        for stop in (False, True):
+            with self.subTest(stop=stop), TemporaryDirectory() as directory, chdir(directory), \
+                    patch.dict(os.environ, POLICY_SAVE_LIBRARY="1"):
+                store = FakeRedis()
+                jobs = IndexJobs(store, timeout=1)
+                job = jobs.pending = "job"
+                previous = fake_qa([{"id": "old", "text": "Previous library."}])
+                library = {"current": previous}
+                path = Path(".rag-cache/workspace-v1.json")
+                path.parent.mkdir()
+                path.write_text("old snapshot")
+                raw = index_files([("new.txt", b"Replacement text.")], Encoder())
+                store.set(key(job, "status"), "finished")
+                store.set(key(job, "result"), json.dumps(raw))
+                now = [0]
+                dump = json.dump
+
+                def slow_dump(*args, **kwargs):
+                    dump(*args, **kwargs)
+                    if stop:
+                        jobs.stop.set()
+                    else:
+                        now[0] = 1  # Exactly at the deadline, before replace.
+
+                with patch("policy_copilot.indexing.time.monotonic", side_effect=lambda: now[0]), \
+                        patch("policy_copilot.web_library.json.dump", side_effect=slow_dump):
+                    jobs.monitor(job, ["new.txt"], library, previous)
+                self.assertEqual(jobs.get(job)["status"], "failed")
+                self.assertIs(library["current"], previous)
+                self.assertEqual(path.read_text(), "old snapshot")
+                self.assertEqual(list(path.parent.iterdir()), [path])
+
     def test_shutdown_prevents_late_publication(self):
         redis = FakeRedis()
         jobs = IndexJobs(redis, timeout=5)
@@ -350,6 +383,16 @@ class AsyncIndexTests(unittest.TestCase):
             {"name": "rules.txt", "chunks": 1},
             {"name": "Guide 1.pdf", "chunks": 1, "skipped_pages": [1, 3]},
         ])
+
+    def test_on_time_worker_commits_a_matching_snapshot(self):
+        with chdir(self.root), patch.dict(os.environ, POLICY_SAVE_LIBRARY="1"):
+            job = self.upload().json()["job_id"]
+            self.finish(job)
+            wait_for(lambda: self.job(job)["status"] == "ready")
+            saved = json.loads(Path(".rag-cache/workspace-v1.json").read_text())
+            self.assertEqual(saved["passages"][0]["id"], "guide.md#L1-C0")
+            self.assertEqual(self.client.get("/api/library").json()["documents"],
+                             [{"name": "guide.md", "chunks": 1}])
 
     def test_snapshot_failure_preserves_library_and_snapshot(self):
         initial = self.client.get("/api/library").json()
