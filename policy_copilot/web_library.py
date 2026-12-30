@@ -1,6 +1,5 @@
 """Single-user document library for the local web interface."""
 
-from collections import Counter
 from contextlib import contextmanager
 from dataclasses import dataclass
 import json
@@ -45,11 +44,15 @@ class Library:
 
     def describe(self, role=None):
         """List only the documents this role may see. Even a name can say too much."""
-        counts = Counter()
+        visible_docs = {}
         for document in self.documents:
             if visible(document.get("allowed_roles", (EVERYONE,)), role):
-                counts[document["name"]] += document["chunks"]
-        return {"documents": [{"name": name, "chunks": count} for name, count in counts.items()], "revision": self.revision, "demo": self.demo}
+                name = document["name"]
+                result = visible_docs.setdefault(name, {"name": name, "chunks": 0})
+                result["chunks"] += document["chunks"]
+                if pages := document.get("skipped_pages"):
+                    result["skipped_pages"] = sorted(set(result.get("skipped_pages", [])) | set(pages))
+        return {"documents": list(visible_docs.values()), "revision": self.revision, "demo": self.demo}
 
 
 def snapshot_path():
@@ -99,10 +102,7 @@ def initial_library(qa, passages, demo):
         passages = restore_passages(path)
         qa = qa.with_passages(passages)
         demo = False
-    counts = Counter((unquote(p["id"].split("#", 1)[0]), allowed_roles(p)) for p in passages)
-    return Library(qa, [{"name": name, "chunks": count, "allowed_roles": roles}
-                        for (name, roles), count in counts.items()],
-                   uuid4().hex, demo)
+    return Library(qa, describe_passages(passages), uuid4().hex, demo)
 
 
 def validate_names(files):
@@ -140,7 +140,7 @@ def quiet_pdf_logs():
         logger.propagate = propagate
 
 
-def upload_sections(path):
+def upload_sections(path, skipped_pages):
     if path.suffix.lower() == ".pdf":
         try:
             from pypdf import PdfReader
@@ -161,6 +161,8 @@ def upload_sections(path):
                     if text.strip():
                         found_text = True
                         yield f"P{number}-", text
+                    else:
+                        skipped_pages.append(number)
                 if not found_text:
                     raise ValueError("No extractable PDF text")
             except Exception as error:
@@ -180,24 +182,45 @@ def parse_uploads(files):
         for number, (name, data) in enumerate(files):
             path = Path(directory) / (str(number) + Path(name).suffix.lower())
             path.write_bytes(data)
-            for location, text in upload_sections(path):
+            first = len(passages)
+            skipped_pages = []
+            for location, text in upload_sections(path, skipped_pages):
                 for line, offset, excerpt in chunks(text):
                     if len(passages) >= MAX_PASSAGES:
                         raise ValueError("Too many passages")
                     source = f"{quote(name)}#{location}L{line}-C{offset}"
                     passages.append({"id": source, "text": excerpt})
+            if first == len(passages):
+                raise ValueError("No extractable text")
+            if skipped_pages:
+                # Store metadata once per file. Workers and snapshots carry these rows.
+                passages[first]["skipped_pages"] = skipped_pages
     if not passages:
         raise ValueError("No extractable text")
     return passages
 
 
-def describe_passages(passages, names):
-    counts = Counter(unquote(p["id"].split("#", 1)[0]) for p in passages)
-    return [{"name": name, "chunks": counts[name]} for name in names]
+def describe_passages(passages):
+    documents = {}
+    for row in passages:
+        name = unquote(row["id"].split("#", 1)[0])
+        roles = allowed_roles(row)
+        document = documents.setdefault((name, roles), {"name": name, "allowed_roles": roles, "chunks": 0})
+        document["chunks"] += 1
+        if "skipped_pages" in row:
+            pages = row["skipped_pages"]
+            if (not name.lower().endswith(".pdf") or not isinstance(pages, list)
+                    or any(type(page) is not int or page < 1 for page in pages)
+                    or pages != sorted(set(pages)) or "skipped_pages" in document):
+                raise ValueError("Invalid skipped PDF pages")
+            document["skipped_pages"] = pages
+    return list(documents.values())
 
 
 def make_library(qa, passages, names, vectors=None):
-    documents = describe_passages(passages, names)
+    documents = describe_passages(passages)
+    # A worker can return files in a different order than the upload.
+    documents.sort(key=lambda doc: names.index(doc["name"]))
     indexed = (qa.with_passages(passages) if vectors is None
                else qa.with_vectors(passages, vectors))
     return Library(indexed, documents, uuid4().hex, False)

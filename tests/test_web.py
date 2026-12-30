@@ -174,13 +174,16 @@ class WebTests(unittest.TestCase):
 
     @unittest.skipUnless(find_spec("pypdf"), "Install requirements/pdf.txt")
     def test_pdf_upload_preserves_page_citations(self):
+        from contextlib import chdir
         from tests.test_pdf_ingest import write_pdf
-        with TemporaryDirectory() as directory:
+        with TemporaryDirectory() as directory, chdir(directory), patch.dict(os.environ, POLICY_SAVE_LIBRARY="1"):
             path = Path(directory) / "guide.pdf"
             write_pdf(path, ["The library opens at noon.", None, "The office closes at five."])
             response = self.upload([("guide.pdf", path.read_bytes())])
+            with TestClient(app) as restored:
+                self.assertEqual(restored.get("/api/library").json()["documents"], response.json()["documents"])
         self.assertEqual(response.status_code, 200, response.text)
-        self.assertEqual(response.json()["documents"], [{"name": "guide.pdf", "chunks": 2}])
+        self.assertEqual(response.json()["documents"], [{"name": "guide.pdf", "chunks": 2, "skipped_pages": [2]}])
         data = self.ask(response.json()["revision"]).json()
         self.assertTrue(any("#P1-" in hit["source"] for hit in data["before"]))
         self.assertTrue(any("#P3-" in hit["source"] for hit in data["before"]))

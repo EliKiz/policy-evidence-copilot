@@ -96,6 +96,10 @@ function renderLibrary(data) {
     const info = element("div", "doc-info");
     info.append(element("div", "doc-name", displayName(doc.name, state.demo)));
     info.append(element("div", "doc-meta", doc.chunks + (doc.chunks === 1 ? " passage" : " passages")));
+    if (doc.skipped_pages?.length) {
+      const pages = doc.skipped_pages.join(", ");
+      info.append(element("div", "doc-meta", "No extractable text on pages " + pages + ". Run OCR to include them."));
+    }
     item.append(mark, info);
     list.append(item);
   }
