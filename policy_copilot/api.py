@@ -1,6 +1,6 @@
 """Serve one local policy corpus through a single CPU inference worker."""
 
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 from datetime import datetime, timedelta, timezone
 from hmac import compare_digest
 import json
@@ -375,13 +375,19 @@ def web_ask(payload: WebQuestion, request: Request):
         except Exception as error:
             log_failure(logger, "Unable to answer a question", error)
             raise HTTPException(500, "Unable to answer the question") from error
-        if "answer_id" in result:
-            # The slot is held, so one request at a time changes this.
-            rateable = request.state.rateable
-            rateable[result["answer_id"]] = datetime.now(timezone.utc)
-            if len(rateable) > MAX_RATED_ANSWERS:
-                del rateable[next(iter(rateable))]
-        return result
+        # A worker can publish a replacement while inference is running.
+        # Serialize the final revision check and registration with publication.
+        jobs = getattr(request.state, "jobs", None)
+        with jobs.lock if jobs else nullcontext():
+            if request.state.library["current"].revision != payload.revision:
+                raise HTTPException(409, "Library changed. Refresh and try again.")
+            if "answer_id" in result:
+                # The slot is held, so one request at a time changes this.
+                rateable = request.state.rateable
+                rateable[result["answer_id"]] = datetime.now(timezone.utc)
+                if len(rateable) > MAX_RATED_ANSWERS:
+                    del rateable[next(iter(rateable))]
+            return result
     finally:
         request.state.slot.release()
 
