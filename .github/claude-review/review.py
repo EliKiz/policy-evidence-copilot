@@ -1261,12 +1261,23 @@ def publish(ctx: Context, *, mode: str, head: str, plan: dict | None, raw, revie
             verdict, description = "failure", "Missing current Claude approval. Run a fresh review"
         else:
             description = "Claude approved this commit"
-    body = render_summary(head=head, model=model, title="passed" if verdict == "success" else "changes required",
-                          lead=f"{description}. Commit `{head}`, model `{model}`. The review covers the diff and "
-                               "the changed files; nothing was run.",
-                          report=report, open_threads=open_threads, state=state)
+    def summary_body():
+        return render_summary(head=head, model=model, title="passed" if verdict == "success" else "changes required",
+                              lead=f"{description}. Commit `{head}`, model `{model}`. The review covers the diff and "
+                                   "the changed files; nothing was run.",
+                              report=report, open_threads=open_threads, state=state)
+
+    body = summary_body()
     url = ctx.write_summary(summary, body)
     ctx.set_status(head, verdict, description, url)
+    # Dismissal can run between the earlier confirmation and either status
+    # write. Reconcile after both writes so its failure cannot be overwritten.
+    if verdict == "success" and not confirmed_approval(ctx, head, report.get("approval_id")):
+        verdict, description = "failure", "Missing current Claude approval. Run a fresh review"
+        ctx.set_status(head, verdict, description, url)
+        current = ctx.find_summary()
+        if current and current.get("body") == body:
+            ctx.write_summary(current, summary_body())
     log(f"Verdict: {verdict}.")
     return verdict
 
