@@ -73,12 +73,21 @@ class QdrantIndex:
                 raise
             self.build()
             result = request(self.path + "/points/query", body, "POST")
-        hits = [Hit(*self.documents[row["id"]], row["score"]) for row in result["points"]]
         expected = sum(start <= day <= end and visible(roles, role)
                        for (start, end), roles in zip(self.validity, self.roles, strict=True))
-        # Check again here: a mistake in the filter must stop the answer, not open a document.
-        if any(not visible(self.roles[row["id"]], role) for row in result["points"]):
-            raise RuntimeError("Qdrant returned a passage outside the caller's role")
+        # Verify the server's filter and identity guarantees before using a passage.
+        seen, hits = set(), []
+        for row in result["points"]:
+            index = row.get("id")
+            if type(index) is not int or not 0 <= index < len(self.documents) or index in seen:
+                raise RuntimeError("Invalid or repeated Qdrant point ID")
+            seen.add(index)
+            if not visible(self.roles[index], role):
+                raise RuntimeError("Qdrant returned a passage outside the caller's role")
+            start, end = self.validity[index]
+            if not start <= day <= end:
+                raise RuntimeError("Qdrant returned a passage outside its validity period")
+            hits.append(Hit(*self.documents[index], row["score"]))
         if len(hits) != min(k, expected):
             raise RuntimeError("Incomplete Qdrant search result")
         return sorted(hits, key=lambda hit: (-hit.score, hit.source))
