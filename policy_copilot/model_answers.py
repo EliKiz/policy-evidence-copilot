@@ -149,6 +149,7 @@ def answer_from_evidence(question, hits, model, *, diagnose_rejections=False, de
     def check(selection):
         return model.complete(CHECK, {"question": question, "statements": selection}, 6).strip().upper()
 
+    ambiguous_selection = any(source in context for source in sources)
     verdict = check(statements)
     # A selected sentence can omit a condition from the same short passage.
     retried = verdict == "NO" and any(item["statement"] != item["passage"] for item in statements)
@@ -156,7 +157,7 @@ def answer_from_evidence(question, hits, model, *, diagnose_rejections=False, de
         complete = [{"statement": item["quote"], "passage": item["quote"], **context.get(item["source"], {})}
                     for item in sources.values()]
         verdict = check(complete)
-        if (verdict == "NO" and not context and len(sources) == 1 and dense_first == hits[0].source
+        if (verdict == "NO" and not ambiguous_selection and len(sources) == 1 and dense_first == hits[0].source
                 and dense_first in sources and simple_request(question)):
             verdict = check_passage(model, question, sources[dense_first]["quote"])
         rendered = [f"{item['quote']} [{item['source']}]" for item in sources.values()]
@@ -175,7 +176,7 @@ def answer_from_evidence(question, hits, model, *, diagnose_rejections=False, de
         return withheld("invalid_model_output")
     # The full-passage retry can introduce an unrelated policy. Only trim a
     # verified pair when exactly one passage answers the entire request alone.
-    if (retried and not context and len(sources) == 2 and simple_request(question)
+    if (retried and not ambiguous_selection and len(sources) == 2 and simple_request(question)
             and not re.search(r"\b(each|every|all|compare|versus)\b", question, re.I)):
         pair = list(sources.values())
         verdicts = [check_passage(model, question, item["quote"]) for item in pair]
