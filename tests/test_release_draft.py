@@ -27,6 +27,13 @@ class ReleaseDraftTests(unittest.TestCase):
         prepare(plan, "notes", "new", api)
         self.assertEqual(api.call_args_list, [call("releases/17"), call("releases/17", payload)])
 
+    def test_metadata_correction_still_requires_the_reviewed_master_parent(self):
+        plan = {**self.plan, "candidate": "old", "previous_version": "untagged-abc"}
+        api = Mock()
+        with self.assertRaisesRegex(ValueError, "Unexpected master"):
+            prepare(plan, "notes", "other", api)
+        api.assert_not_called()
+
     def test_never_retarget_to_an_unrelated_commit_or_rename_an_existing_version(self):
         for change in ({"candidate": "other"}, {"previous_version": "v0.9.0"}, {"version": ""}):
             api = Mock()
