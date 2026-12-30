@@ -202,6 +202,11 @@ async function pollJob(jobId) {
       if (state.revision !== library.revision) throw new Error("Library refresh was superseded.");
       invalidateAnswers();
       state.jobId = null;
+      // Another tab may have submitted the next job before this refresh.
+      if (typeof library.job_id === "string" && library.job_id !== jobId) {
+        startJob(library.job_id);
+        return;
+      }
       indexingStatus("Indexing complete. The new library is ready.", "complete");
       updateControls();
       return;
