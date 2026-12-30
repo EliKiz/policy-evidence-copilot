@@ -84,6 +84,31 @@ def compose(*args):
     subprocess.run(["docker", "compose", *args], cwd=ROOT, check=True)
 
 
+def check_synchronous_upload(browser):
+    """The direct API returns the new library instead of a queued job."""
+    page = browser.new_page(viewport=DESKTOP)
+    page.goto(URL, wait_until="networkidle")
+    page.locator("#editor summary").click()
+    page.locator("#editor-key").fill("test-only-editor-key")
+    page.locator("#question").fill("Draft before upload")
+
+    def publish(route):
+        assert route.request.method == "POST"
+        route.fulfill(status=200, json={
+            "revision": "synchronous", "documents": [{"name": "sync.txt", "chunks": 1}],
+            "demo": False, "uploads": True, "role_access": False,
+        })
+
+    page.route("**/api/library", publish)
+    page.locator("#file-input").set_input_files({
+        "name": "sync.txt", "mimeType": "text/plain", "buffer": b"Open daily.",
+    })
+    expect(page.get_by_test_id("indexing-status")).to_contain_text("Indexing complete")
+    expect(page.locator("#document-list")).to_contain_text("sync.txt")
+    expect(page.locator("#question")).to_have_value("Draft before upload")
+    page.close()
+
+
 def check_ratings(browser):
     """Rate stubbed answers, because Compose runs without Langfuse here."""
     page = browser.new_page(viewport=DESKTOP)
@@ -110,7 +135,21 @@ def check_ratings(browser):
     def button(name):
         return rating.get_by_role("button", name=name, exact=True)
 
+    field = page.locator("#question")
+
+    def delayed_answer(route):
+        # Edit the next question while the previous request is still in flight.
+        field.fill("Next draft")
+        route.fulfill(json={**answer, "status": "answered"})
+
+    page.route("**/api/ask", delayed_answer)
+    field.fill("First question")
+    page.locator("#ask-button").click()
+    expect(page.get_by_test_id("answer-status")).to_have_text("answered")
+    expect(field).to_have_value("Next draft")
+
     show(status="answered")
+    expect(field).to_have_value("")
     expect(rating).to_have_count(0)
 
     show(status="answered", answer_id="a1")
@@ -200,6 +239,7 @@ def main():
         expect(documents).not_to_contain_text("Fee waivers")
 
         check_ratings(browser)
+        check_synchronous_upload(browser)
 
         # Hold the worker to make the queued state and old-library availability deterministic.
         previous = library()

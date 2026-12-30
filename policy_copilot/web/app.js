@@ -331,7 +331,8 @@ function ratingForm(data) {
 
 async function askQuestion(event) {
   event.preventDefault();
-  const question = $("question").value.trim();
+  const draft = $("question").value;
+  const question = draft.trim();
   if (!question || state.asking || !state.revision) return;
   const sequence = ++state.askSequence;
   const revision = state.revision;
@@ -356,7 +357,7 @@ async function askQuestion(event) {
     });
     if (sequence !== state.askSequence || revision !== state.revision) return;
     renderAnswer(question, data);
-    $("question").value = "";
+    if ($("question").value === draft) $("question").value = "";
     $("research-body").scrollTop = 0;
     if (area.getBoundingClientRect().top < 0) area.scrollIntoView({ block: "start", behavior: "instant" });
   } catch (error) {
@@ -419,7 +420,6 @@ async function uploadFiles(fileList) {
       // Uploaded files are public, but the caller keeps the role.
       renderLibrary({ ...data, role: state.roleKey && $("access-role").textContent });
       invalidateAnswers();
-      $("question").value = "";
       indexingStatus("Indexing complete. The new library is ready.", "complete");
     }
   } catch (error) {
