@@ -1,4 +1,4 @@
-"""Refresh an existing draft from reviewed notes. The candidate precedes the notes-only PR."""
+"""Refresh an existing draft from reviewed notes. Keep the existing target for a metadata correction."""
 
 import json
 import os
@@ -22,16 +22,22 @@ def prepare(candidate, notes, previous, api=github):
     release_id = candidate["release_id"]
     if type(release_id) is not int or release_id < 1 or not notes.strip():
         raise ValueError("Expected a release ID and notes")
-    if candidate["candidate"] != previous:
-        raise ValueError("The reviewed candidate must be the preceding master commit")
+    target = candidate["candidate"]
+    if candidate["expected_master"] != previous or target not in (previous, candidate["previous_target"]):
+        raise ValueError("Unexpected master or candidate for this release plan")
+    version = candidate["version"]
+    old_version = candidate["previous_version"]
+    if not version or (old_version != version and not old_version.startswith("untagged-")):
+        raise ValueError("Only a temporary draft tag may be renamed")
     path = f"releases/{release_id}"
     draft = api(path)
-    if (draft["draft"] is not True or draft["tag_name"] != candidate["version"]
+    if (draft["draft"] is not True or draft["tag_name"] != old_version
             or draft["target_commitish"] != candidate["previous_target"]
             or draft["updated_at"] != candidate["updated_at"]):
         raise ValueError("The draft was published or edited. Review it again before updating")
-    result = api(path, {"target_commitish": previous, "body": notes, "draft": True})
-    if (result["draft"] is not True or result["target_commitish"] != previous
+    # Omitting tag_name can reset a draft to its internal untagged-* name.
+    result = api(path, {"tag_name": version, "target_commitish": target, "body": notes, "draft": True})
+    if (result["draft"] is not True or result["target_commitish"] != target or result["tag_name"] != version
             or result["body"].splitlines() != notes.splitlines()):
         raise ValueError("Unable to verify the updated draft")
 
