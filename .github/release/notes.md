@@ -1,6 +1,8 @@
-Ask a question about a policy and check the exact sentences used in the answer. Each quote includes its source location. The web workspace shows the answer and its sources. The API also returns the top five passages before and after reranking.
+Ask a question about a policy and check the exact sentences used in the answer. Each quote includes its source location. The web workspace shows the answer and its sources. The `/api/ask` endpoint also returns the top five passages before and after reranking.
 
 ### Try two questions
+
+You need Docker with Compose v2, about 8 GB of memory for Docker and several GB of disk space. The answer model alone is a 2.7 GB download. Clone the repository or unpack the source archive below, then run:
 
 ```sh
 docker compose up --build --wait --wait-timeout 900
@@ -11,17 +13,19 @@ Open [the local workspace](http://127.0.0.1:8000) after the first model download
 1. *I misplaced my debit card at home. Can I turn off spending and switch it back on?* Check the quoted rule for locking and unlocking the card.
 2. *What monthly fee will I pay for international card purchases?* The documents do not specify this fee. The expected response is a refusal.
 
-[Set an editor key](https://github.com/EliKiz/policy-evidence-copilot/blob/d6f1785fe6a5c428d04852a9f0336b25570b5ef2/docs/usage.md#readers-and-editors) to try your own synthetic PDF, Markdown or text documents. Stop the services with `docker compose down`.
+[Set an editor key](https://github.com/EliKiz/policy-evidence-copilot/blob/e3204a5b665f54cd2c9afb4d20a5965a812ad554/docs/usage.md#readers-and-editors) to try your own synthetic PDF, Markdown or text documents. Stop the services with `docker compose down`.
 
 ### What ships
 
-- FastAPI serves the workspace and API. MiniLM retrieves 20 candidates, a cross-encoder reranks them and Qwen3.5-4B selects sentences from the first five. A second model call checks support before the app copies the text verbatim.
-- Qdrant searches the sample corpus. A Redis worker indexes uploads while the old library stays available. Uploaded documents use in-memory search with optional local snapshots.
-- The correct source stays attached when different products share a sentence. Updating the library during a request invalidates the old answer and rating. #78 #79 #91
-- Draft questions survive slow responses. The workspace follows consecutive uploads and reports PDF pages that require OCR. Partial and overdue jobs preserve the previous library. #85 #86 #88 #92 #94
-- The exam tracks malformed output, quotes, multiline sentences and an explicit positive control. MRR@5 counts the actual position of the first relevant passage. #81 #83 #84 #95
-- Retrieval changes require a Qdrant comparison. The search adapter checks IDs, dates, roles and similarity scores. #82 #87 #93
-- Claude reviews verified text renames and checks the current approval after publishing its verdict. Dismissal handling is asynchronous, so the live review still matters at merge time. #77 #80 #89 #90
+- **Exact quotes or a refusal.** MiniLM finds 20 passages, a cross-encoder keeps the best five and Qwen3.5-4B selects sentences. A second call checks whether they answer the question. The app then copies the text word for word.
+- **Documents for one role.** Search leaves out rules that the reader may not see, before the model gets any text. A reader enters a role key to see them.
+- **Outdated rules stay out.** Rules past their end date are skipped.
+- **Your own documents.** An editor can upload PDF, Markdown and text files. A Redis worker indexes them while the old library keeps answering, and scanned pages that need OCR are listed. Everyone can read an uploaded file: roles and end dates apply only to the library loaded at startup.
+- **Personal data check.** Questions with recognized personal data, such as a card number or an email address, are blocked before the search. The check misses some, so it is a safety net and not a guarantee.
+- **Traces and ratings, optional.** A self-hosted Langfuse shows every step of an answer. Readers can rate answers with fixed reasons.
+- **Quality gates.** Required checks block a pull request that makes search or answers worse than fixed limits. Questions kept outside the repository serve as a closed exam. Its results are not published.
+
+The fixes since the first complete version are listed in pull requests [#77 to #95](https://github.com/EliKiz/policy-evidence-copilot/pulls?q=is%3Apr+is%3Amerged).
 
 ### Retrieval on the same questions
 
@@ -40,8 +44,8 @@ The [Qwen run](https://github.com/EliKiz/policy-evidence-copilot/actions/runs/52
 
 ### Verification
 
-[Python 3.11–3.13](https://github.com/EliKiz/policy-evidence-copilot/actions/runs/52708175320) each reported 258 passes and one opt-in model test skipped. [Docker Compose and Chromium](https://github.com/EliKiz/policy-evidence-copilot/actions/runs/52708175408/job/163123599352) exercised the running app. [Qdrant parity](https://github.com/EliKiz/policy-evidence-copilot/actions/runs/52705379013/job/163114522248) matched the local top five and relevant candidates on both splits. Four role-restricted passages were checked separately.
+[Python 3.11–3.13](https://github.com/EliKiz/policy-evidence-copilot/actions/runs/52714658760) each reported 265 passes and one opt-in model test skipped. [Docker Compose and Chromium](https://github.com/EliKiz/policy-evidence-copilot/actions/runs/52708175408/job/163123599352) exercised the running app. [Qdrant parity](https://github.com/EliKiz/policy-evidence-copilot/actions/runs/52705379013/job/163114522248) matched the local top five and relevant candidates on both splits. Four role-restricted passages were checked separately.
 
-[Release candidate](https://github.com/EliKiz/policy-evidence-copilot/commit/d6f1785fe6a5c428d04852a9f0336b25570b5ef2) · [Evaluation method](https://github.com/EliKiz/policy-evidence-copilot/blob/d6f1785fe6a5c428d04852a9f0336b25570b5ef2/docs/evaluation.md) · [Public example](https://github.com/EliKiz/policy-evidence-copilot/blob/d6f1785fe6a5c428d04852a9f0336b25570b5ef2/docs/exam-example.json)
+[Release candidate](https://github.com/EliKiz/policy-evidence-copilot/commit/e3204a5b665f54cd2c9afb4d20a5965a812ad554) · [Evaluation method](https://github.com/EliKiz/policy-evidence-copilot/blob/e3204a5b665f54cd2c9afb4d20a5965a812ad554/docs/evaluation.md) · [Public example](https://github.com/EliKiz/policy-evidence-copilot/blob/e3204a5b665f54cd2c9afb4d20a5965a812ad554/docs/exam-example.json)
 
-Development was AI-assisted with Codex. Claude reviewed each fix. A separate Astra 6.3 review checked the local demo and regression cases.
+Development was AI-assisted with Codex and Claude Code. An automated Claude review approved each fix.

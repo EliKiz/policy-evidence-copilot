@@ -2,8 +2,8 @@
   "version": "v1.0.0",
   "release_id": 503560868,
   "previous_target": "d6f1785fe6a5c428d04852a9f0336b25570b5ef2",
-  "updated_at": "2026-12-30T08:20:38Z",
-  "candidate": "d6f1785fe6a5c428d04852a9f0336b25570b5ef2",
-  "previous_version": "untagged-56a2f4956c3135eda5ac",
-  "expected_master": "4fde5ef4114515b7cd2e7c882a128cf37c7a3bde"
+  "updated_at": "2026-12-30T08:24:36Z",
+  "candidate": "e3204a5b665f54cd2c9afb4d20a5965a812ad554",
+  "previous_version": "v1.0.0",
+  "expected_master": "e3204a5b665f54cd2c9afb4d20a5965a812ad554"
 }
