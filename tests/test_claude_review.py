@@ -338,6 +338,8 @@ class FakeGitHub:
         return self.contents[name].encode()
 
     def paginate(self, path):
+        if path == "repos/o/r/pulls?state=open":
+            return [self.pr]
         if path.endswith("/statuses"):
             return list(reversed(self.statuses))
         if path.endswith("/reviews"):
@@ -479,6 +481,32 @@ class FlowTests(unittest.TestCase):
         self.assertEqual(review.publish(ctx, mode="verdict", head=HEAD, plan=None, raw=None, review_ok=False),
                          "failure")
         self.assertEqual(len(gh.reviews), 2)
+
+    def test_dismissal_revokes_only_the_recorded_approval_on_the_current_head(self):
+        gh = FakeGitHub(files=self.files())
+        ctx = make_context(gh)
+        review.prepare(ctx, self.out, NOW)
+        plan = json.loads((self.out / "plan.json").read_text())
+        raw = {"summary": "Clean.", "findings": [], "prior": []}
+        self.assertEqual(review.publish(ctx, mode="review", head=HEAD, plan=plan, raw=raw, review_ok=True),
+                         "success")
+        approval, = gh.reviews
+        dismissed = {**approval, "state": "DISMISSED"}
+        count = len(gh.statuses)
+        for change in ({"id": 999}, {"commit_id": "old"}, {"user": {"login": "human"}}, {"state": "APPROVED"}):
+            gh.reviews = [{**dismissed, **change}]
+            review.revoke_dismissed(ctx, HEAD)
+        gh.reviews = [dismissed]
+        review.revoke_dismissed(ctx, "new-head")
+        with mock.patch.object(ctx, "find_summary", side_effect=[ctx.find_summary(), None]):
+            review.revoke_dismissed(ctx, HEAD)
+        self.assertEqual(len(gh.statuses), count)
+        with mock.patch.dict(os.environ, GITHUB_REPOSITORY="o/r"), mock.patch.object(
+                review, "github_from_env", return_value=gh):
+            review.reconcile_dismissals()
+        self.assertEqual([(s["context"], s["state"]) for s in gh.statuses[count:]],
+                         [("Claude approval", "failure"), ("Claude review", "failure")])
+        self.assertEqual(review.prepare(ctx, self.out, NOW), "review")
 
     def test_stale_summary_is_not_enough_after_early_failure(self):
         gh = FakeGitHub(files=self.files())

@@ -1,0 +1,13 @@
+name: Review dismissed
+on:
+  pull_request_review:
+    types: [dismissed]
+
+# A fork may control this workflow. The trusted listener consumes no output.
+permissions: {}
+jobs:
+  notify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - run: echo "A review was dismissed."

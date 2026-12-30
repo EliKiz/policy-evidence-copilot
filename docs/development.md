@@ -94,6 +94,15 @@ still exists, so it blocks like any other finding and a maintainer can dismiss
 it the same way. A refresh can verify an existing approval only. Run a fresh review
 after addressing findings. A new commit needs its own approval.
 
+**Dismissed approvals.** Dismissing a review sends a signal with no
+permissions. A separate listener on the default branch reads current GitHub
+data for open pull requests and fails both statuses if the recorded approval
+for the current commit was dismissed. It cannot approve a change. It never
+uses code or artifacts from the triggering run. This update is asynchronous:
+always check the live review before merging. If the signal was skipped or
+failed, a maintainer can run “Check dismissed Claude approvals” manually on
+the default branch. A fresh review is needed to restore approval.
+
 **Who can dismiss a finding.** A maintainer resolves the thread, then runs
 the workflow manually from the Actions tab with the pull request number. That
 fresh review sees the dismissed thread and does not repeat it. A plain re-run
