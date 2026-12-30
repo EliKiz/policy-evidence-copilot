@@ -32,6 +32,16 @@ class ReleaseDraftTests(unittest.TestCase):
             api.assert_not_called()
 
     def test_unexpected_update_response_fails_verification(self):
-        api = Mock(side_effect=[self.draft, {**self.draft, "body": "Different"}])
-        with self.assertRaisesRegex(ValueError, "verify"):
-            prepare(self.plan, "notes", "new", api)
+        valid = {"draft": True, "target_commitish": "new", "body": "notes"}
+        for change in ({"draft": False}, {"target_commitish": "old"}, {"body": "Different"}):
+            api = Mock(side_effect=[self.draft, {**valid, **change}])
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, "verify"):
+                prepare(self.plan, "notes", "new", api)
+            self.assertEqual(api.call_count, 2)
+
+    def test_invalid_release_ids_never_contact_github(self):
+        for release_id in (True, -1, 0, "17"):
+            api = Mock()
+            with self.subTest(release_id=release_id), self.assertRaises(ValueError):
+                prepare({**self.plan, "release_id": release_id}, "notes", "new", api)
+            api.assert_not_called()
