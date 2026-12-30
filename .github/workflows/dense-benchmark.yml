@@ -1,6 +1,7 @@
 name: Dense retrieval benchmark
 on:
   pull_request:  # No path filter: a required check that never starts would block the pull request.
+    branches: [master]  # A pass against another branch must not count for master.
   push:
     branches: [master]
     paths:
