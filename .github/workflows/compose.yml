@@ -52,6 +52,9 @@ jobs:
           docker compose run --rm -T exam --check
           docker compose run --rm -T exam --failed | tee exam.txt
           grep -q "^Malformed model output: 0$" exam.txt
+          # x01 is a known retrieval miss. Keep it visible. x02 must
+          # refuse and x03 must produce the required sentence and source.
+          grep -Eq '^Failed: (none|x01)$' exam.txt
       - name: Run both exam containers without calling Claude
         run: |
           export POLICY_EXAM_FILE="$PWD/docs/exam-example.json" CLAUDE_CODE_OAUTH_TOKEN=made-up

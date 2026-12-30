@@ -11,6 +11,13 @@
       "id": "x02",
       "question": "Which colors can I choose for my debit card?",
       "required": {}
+    },
+    {
+      "id": "x03",
+      "question": "Where can I temporarily lock a card I misplaced at home?",
+      "required": {
+        "riverglass/card/v1#2": ["A card temporarily misplaced at home can be locked in the mobile app."]
+      }
     }
   ]
 }
