@@ -24,11 +24,11 @@ class ExamFormatError(ValueError):
     """A validation message safe to display without exposing question text."""
 
 
-def load_exam(path):
+def parse_exam(raw: bytes):
     """Return the corpus, questions and required sentences, or list every problem by question ID."""
     corpus, development = load_dataset(split="development")
     _, held_out = load_dataset(split="held-out")
-    text = path.read_text(encoding="utf-8-sig")
+    text = raw.decode("utf-8-sig")
     if not text.strip():
         raise ExamFormatError("The exam file is empty. With Compose, name it in POLICY_EXAM_FILE")
     try:
@@ -150,9 +150,10 @@ def main(argv=None):
     # Traces would store the hidden questions where a coding agent can read them.
     os.environ.pop("LANGFUSE_PUBLIC_KEY", None)
     try:
-        dataset = load_exam(args.exam)
+        raw = args.exam.read_bytes()
+        dataset = parse_exam(raw)
         corpus, labels, _ = dataset
-        digest = hashlib.sha256(args.exam.read_bytes()).hexdigest()[:12]
+        digest = hashlib.sha256(raw).hexdigest()[:12]
         with_answer = sum(bool(query["relevant_ids"]) for query in labels["queries"])
         summary = f"Exam {digest}: {with_answer} questions with an answer, {len(labels['queries']) - with_answer} without"
         if args.search:
