@@ -15,7 +15,7 @@ import time
 from evaluation.answers import evaluate_answers
 from evaluation.retrieval import load_dataset, original_ids
 from policy_copilot.lexical import Hit
-from policy_copilot.model_answers import answer_from_evidence
+from policy_copilot.model_answers import answer_from_evidence, copy_groups
 
 
 class ClaudeError(RuntimeError):
@@ -77,6 +77,7 @@ class SavedSearch:
     """Answers from passages found earlier: {question: {"dense_top_five": [ID], "reranked_top_five": [ID]}}."""
 
     def __init__(self, passages, found, model):
+        self.copies = copy_groups(passages)
         self.texts = {passage["id"]: passage["text"] for passage in passages}
         self.found = found
         self.model = model
@@ -85,7 +86,7 @@ class SavedSearch:
         found = self.found[question]
         hits = [Hit(source, self.texts[source], 0.0) for source in found["reranked_top_five"]]
         return {**answer_from_evidence(question, hits, self.model, diagnose_rejections=diagnose_rejections,
-                                       dense_first=next(iter(found["dense_top_five"]), None)), **found}
+                                       copies=self.copies, dense_first=next(iter(found["dense_top_five"]), None)), **found}
 
 
 def main(argv=None):
