@@ -37,8 +37,11 @@ CHECK_PASSAGE = """Can a reader answer the question using only the context? Repl
 STEPS = {SELECT: "select", CHECK: "check", CHECK_PASSAGE: "check passage"}
 
 
-def check_passage(model, question, passage):
-    return model.complete(CHECK_PASSAGE, {"context": passage, "question": question}, 6).strip().upper()
+def check_passage(model, question, passage, *, source=None):
+    data = {"context": passage, "question": question}
+    if source is not None:
+        data["source"] = source
+    return model.complete(CHECK_PASSAGE, data, 6).strip().upper()
 
 
 def simple_request(question):
@@ -128,10 +131,10 @@ def answer_from_evidence(question, hits, model, *, diagnose_rejections=False, de
     owners = {}
     for hit, sentence in excerpts:
         owners.setdefault(sentence, set()).add(identity(hit))
-    def label(hit, sentence):
-        return {"source": hit.source} if len(owners[sentence]) > 1 else {}
+    # A retry may introduce a shared sentence adjacent to a unique selection.
+    context = {hit.source: {"source": hit.source} for hit, sentence in excerpts if len(owners[sentence]) > 1}
 
-    choices = [{"id": number, "text": sentence, **label(hit, sentence)}
+    choices = [{"id": number, "text": sentence, **context.get(hit.source, {})}
                for number, (hit, sentence) in enumerate(excerpts, 1)]
     draft = model.complete(SELECT, {"question": question, "sentences": choices}, 96)
     try:
@@ -148,24 +151,24 @@ def answer_from_evidence(question, hits, model, *, diagnose_rejections=False, de
     statements, rendered, sources = [], [], {}
     chosen = (excerpts[number - 1] for number in selected)
     for hit, sentence in dict.fromkeys((first[identity(hit)], sentence) for hit, sentence in chosen):
-        statements.append({"statement": sentence, "passage": hit.text, **label(hit, sentence)})
+        statements.append({"statement": sentence, "passage": hit.text, **context.get(hit.source, {})})
         rendered.append(f"{sentence} [{hit.source}]")
         sources[hit.source] = {"source": hit.source, "quote": hit.text}
     def check(selection):
         return model.complete(CHECK, {"question": question, "statements": selection}, 6).strip().upper()
 
-    ambiguous_sources = {item["source"] for item in statements if "source" in item}
+    ambiguous_selection = any(len(owners[item["statement"]]) > 1 for item in statements)
     verdict = check(statements)
     # A selected sentence can omit a condition from the same short passage.
     retried = verdict == "NO" and any(item["statement"] != item["passage"] for item in statements)
     if retried:
         complete = [{"statement": item["quote"], "passage": item["quote"],
-                     **({"source": item["source"]} if item["source"] in ambiguous_sources else {})}
+                     **context.get(item["source"], {})}
                     for item in sources.values()]
         verdict = check(complete)
-        if (verdict == "NO" and not ambiguous_sources and len(sources) == 1 and dense_first == hits[0].source
+        if (verdict == "NO" and not ambiguous_selection and len(sources) == 1 and dense_first == hits[0].source
                 and dense_first in sources and simple_request(question)):
-            verdict = check_passage(model, question, sources[dense_first]["quote"])
+            verdict = check_passage(model, question, sources[dense_first]["quote"], **context.get(dense_first, {}))
         rendered = [f"{item['quote']} [{item['source']}]" for item in sources.values()]
     if verdict == "NO":
         result = withheld("support_check_rejected")
@@ -182,10 +185,10 @@ def answer_from_evidence(question, hits, model, *, diagnose_rejections=False, de
         return withheld("invalid_model_output")
     # The full-passage retry can introduce an unrelated policy. Only trim a
     # verified pair when exactly one passage answers the entire request alone.
-    if (retried and not ambiguous_sources and len(sources) == 2 and simple_request(question)
+    if (retried and not ambiguous_selection and len(sources) == 2 and simple_request(question)
             and not re.search(r"\b(each|every|all|compare|versus)\b", question, re.I)):
         pair = list(sources.values())
-        verdicts = [check_passage(model, question, item["quote"]) for item in pair]
+        verdicts = [check_passage(model, question, item["quote"], **context.get(item["source"], {})) for item in pair]
         if sorted(verdicts) == ["NO", "YES"]:
             winner = verdicts.index("YES")
             return {"status": "answered", "answer": rendered[winner],
