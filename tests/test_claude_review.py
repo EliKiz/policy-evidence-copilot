@@ -478,6 +478,36 @@ class FlowTests(unittest.TestCase):
                          "failure")
         self.assertEqual(len(gh.reviews), 2)
 
+    def test_fresh_review_retires_approval_even_when_interrupted(self):
+        for outcome in ("cancelled", "failed", "invalid", "not configured"):
+            with self.subTest(outcome=outcome), mock.patch.dict(os.environ):
+                gh = FakeGitHub(files=self.files())
+                ctx = make_context(gh)
+                clean = {"summary": "Clean.", "findings": [], "prior": []}
+                self.assertEqual(review.prepare(ctx, self.out, NOW), "review")
+                plan = json.loads((self.out / "plan.json").read_text())
+                self.assertEqual(review.publish(ctx, mode="review", head=HEAD, plan=plan,
+                                                raw=clean, review_ok=True), "success")
+                os.environ["GITHUB_EVENT_NAME"] = "workflow_dispatch"
+                if outcome == "not configured":
+                    os.environ["CLAUDE_CONFIGURED"] = "false"
+                mode = review.prepare(ctx, self.out, NOW)
+                self.assertEqual(mode, "stop" if outcome == "not configured" else "review")
+                if outcome in ("failed", "invalid"):
+                    self.assertEqual(review.publish(ctx, mode="review", head=HEAD, plan=plan,
+                                                    raw={}, review_ok=outcome == "invalid"), "error")
+                state = review.decode_state(gh.summary)
+                self.assertNotIn("reviewed_sha", state)
+                self.assertNotIn("report", state)
+                self.assertTrue(state["model_calls"])
+                self.assertTrue(all(s["state"] != "success" for s in gh.statuses[-2:]))
+                os.environ.update(GITHUB_EVENT_NAME="pull_request_target", CLAUDE_CONFIGURED="true")
+                self.assertEqual(review.prepare(ctx, self.out, NOW), "review")
+                self.assertEqual(len(gh.reviews), 1)
+                self.assertEqual(review.publish(ctx, mode="review", head=HEAD, plan=plan,
+                                                raw=clean, review_ok=True), "success")
+                self.assertEqual(len(gh.reviews), 2)
+
     def test_whole_pr_finding_blocks_until_a_maintainer_dismisses_it(self):
         gh = FakeGitHub(files=self.files(), contents={"app.py": "a\nb\nc"})
         ctx = make_context(gh)

@@ -951,11 +951,22 @@ def prepare(ctx: Context, out_dir: Path, now: dt.datetime) -> str:
     if pr.get("state") != "open":
         log("The pull request is closed.")
         return "stop"
+    if event == "workflow_dispatch":
+        ctx.set_status(head, "pending", "Starting a fresh Claude review", ctx.run_url)
     model = review_model()
     set_outputs(model=model)
     summary = ctx.find_summary()
     state = decode_state(summary and summary.get("body"))
-    if event != "workflow_dispatch" and state.get("reviewed_sha") == head:
+    if event == "workflow_dispatch" and state.get("reviewed_sha") == head:
+        # Retire the cached decision before preparing input. A cancellation or
+        # preparation error must not leave a previous approval reusable.
+        state.pop("reviewed_sha")
+        state.pop("report", None)
+        body = render_summary(head=head, model=model, title="in progress",
+                              lead=f"Starting a fresh review of commit `{head}`.",
+                              report=None, open_threads=[], state=state)
+        ctx.write_summary(summary, body)
+    if state.get("reviewed_sha") == head:
         ctx.set_status(head, "pending", "Refreshing the verdict from review threads", ctx.run_url)
         return "verdict"
 
