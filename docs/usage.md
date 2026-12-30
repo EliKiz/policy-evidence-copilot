@@ -126,7 +126,9 @@ publishes the new revision after success. Job data is removed after completion
 or expires; stopping Redis discards queued work. The worker shares the model
 cache with the API and loads the embedding model for each job. It does not
 load the answer model. The default job deadline is 600 seconds, including
-queue time. To change it, set `POLICY_INDEX_TIMEOUT_SECONDS` in both the API
+queue time and writing a temporary snapshot. The API rechecks the deadline
+just before replacing the saved snapshot. After that commit, the new library
+also becomes active in memory. To change the deadline, set `POLICY_INDEX_TIMEOUT_SECONDS` in both the API
 and worker environments in `compose.yaml` to a value from 1 to 1800.
 
 `POST /api/library` accepts multipart `files` and returns HTTP 202 with a
