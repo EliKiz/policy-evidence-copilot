@@ -1,7 +1,11 @@
 import unittest
+from unittest.mock import Mock
+
+from policy_copilot.lexical import Hit
+from policy_copilot.model_answers import answer_from_evidence
 
 from evaluation.retrieval import load_dataset
-from evaluation.coverage import MAX_FALSE_ANSWERS, MAX_INCOMPLETE, MIN_COMPLETE, audit, check_development
+from evaluation.coverage import MAX_FALSE_ANSWERS, MAX_INCOMPLETE, MIN_COMPLETE, audit, check_development, rendered
 
 
 def fixture(split="development"):
@@ -17,6 +21,24 @@ def fixture(split="development"):
 
 
 class SentenceCoverageTests(unittest.TestCase):
+    def test_product_citations_and_full_retries_use_the_same_sentence_boundaries(self):
+        for passage, choice, sentence in [
+            ("Use “Gate 1.” Go to desk 2. Show ID.", "[2]", "Go to desk 2."),
+            ("2. a. Bring ID. Leave quietly.", "[1]", "2. a. Bring ID."),
+            ("Open at\nnoon. Closed on Fridays.", "[1]", "Open at\nnoon."),
+        ]:
+            with self.subTest(passage=passage):
+                model = Mock()
+                model.complete.side_effect = [choice, "YES"]
+                result = answer_from_evidence("Where?", [Hit("doc", passage, 1)], model)
+                self.assertEqual(rendered(result, {"doc": passage}), {("doc", sentence)})
+                model.complete.side_effect = [choice, "NO", "YES"]
+                result = answer_from_evidence("Where?", [Hit("doc", passage, 1)], model)
+                self.assertIn(("doc", sentence), rendered(result, {"doc": passage}))
+                result.update(id="bad", answer="Invented.\n" + result["answer"])
+                with self.assertRaises(ValueError):
+                    rendered(result, {"doc": passage})
+
     def test_all_answerable_cases_are_labeled_and_full_passages_count(self):
         for split, answerable, count in [("development", 73, 93), ("held-out", 16, 21)]:
             result = audit(fixture(split))

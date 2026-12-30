@@ -3,34 +3,43 @@
 import argparse
 import json
 from pathlib import Path
-import re
 
 from evaluation.retrieval import load_dataset, original_ids
+from policy_copilot.ingest import evidence_sentences
 
 
 LABELS = Path(__file__).resolve().parents[1] / "data/retrieval_v2/required_sentences.json"
 
 
 def sentences(text):
-    return set(re.split(r"(?<=[.!?])\s+", text.strip()))
+    return set(evidence_sentences(text))
 
 
 def rendered(row, docs):
     if row["status"] != "answered":
         return set()
     cited = {item["source"]: item["quote"] for item in row["citations"]}
-    found = set()
-    for line in row["answer"].splitlines():
-        match = re.fullmatch(r"(.+) \[([^\[\]]+)\]", line)
-        if not match:
-            raise ValueError(f"Invalid answer line for {row['id']}")
-        text, source = match.groups()
-        if source not in docs or cited.get(source) != docs[source]:
+    # The product renders one original sentence or one full passage per
+    # citation. Both can contain newlines, including bracketed text.
+    entries = {}
+    for source, quote in cited.items():
+        if source not in docs or quote != docs[source]:
             raise ValueError(f"Invalid citation for {row['id']}")
-        parts = sentences(text)
-        if not parts <= sentences(docs[source]):
-            raise ValueError(f"Text outside the cited passage for {row['id']}")
-        found.update((source, sentence) for sentence in parts)
+        for text in sentences(quote) | {quote}:
+            entries[f"{text} [{source}]"] = (source, text)
+    found = set()
+    answer = row["answer"]
+    longest_first = sorted(entries, key=len, reverse=True)
+    start = 0
+    while start < len(answer):
+        entry = next((key for key in longest_first
+                      if answer.startswith(key, start) and
+                      (start + len(key) == len(answer) or answer[start + len(key)] == "\n")), None)
+        if entry is None:
+            raise ValueError(f"Invalid answer line for {row['id']}")
+        source, text = entries[entry]
+        found.update((source, sentence) for sentence in sentences(text))
+        start += len(entry) + 1
     if not found or {source for source, _ in found} != set(cited):
         raise ValueError(f"Inconsistent answer for {row['id']}")
     return found
