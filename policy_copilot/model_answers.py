@@ -109,11 +109,25 @@ def withheld(reason):
     }
 
 
-def answer_from_evidence(question, hits, model, *, diagnose_rejections=False, dense_first=None):
+def copy_groups(passages):
+    """Only explicit copies of the same text share a citation identity."""
+    return {row["id"]: row["duplicate_of"] for row in passages if row.get("duplicate_of")}
+
+
+def answer_from_evidence(question, hits, model, *, diagnose_rejections=False, dense_first=None, copies=None):
     if not hits or not question.strip():
         return withheld("no_evidence")
+    copies = copies or {}
+    def identity(hit):
+        return (copies.get(hit.source, hit.source), hit.text)
+
+    first = {identity(hit): hit for hit in reversed(hits)}
+    # Supply document context only where the text alone is ambiguous.
+    ambiguous = {text for _, text in first if sum(other == text for _, other in first) > 1}
+    context = {hit.source: {"source": hit.source} for hit in hits if hit.text in ambiguous}
     excerpts = [(hit, sentence) for hit in hits for sentence in evidence_sentences(hit.text)]
-    choices = [{"id": number, "text": sentence} for number, (_, sentence) in enumerate(excerpts, 1)]
+    choices = [{"id": number, "text": sentence, **context.get(hit.source, {})}
+               for number, (hit, sentence) in enumerate(excerpts, 1)]
     draft = model.complete(SELECT, {"question": question, "sentences": choices}, 96)
     try:
         selected = json.loads(draft)
@@ -127,23 +141,23 @@ def answer_from_evidence(question, hits, model, *, diagnose_rejections=False, de
         return withheld("model_reported_unknown")
 
     statements, rendered, sources = [], [], {}
-    # Copies of one rule count once, under the best-ranked source. A sentence that two different rules share stays twice.
-    first = {hit.text: hit for hit in reversed(hits)}
     chosen = (excerpts[number - 1] for number in selected)
-    for hit, sentence in dict.fromkeys((first[hit.text], sentence) for hit, sentence in chosen):
-        statements.append({"statement": sentence, "passage": hit.text})
+    for hit, sentence in dict.fromkeys((first[identity(hit)], sentence) for hit, sentence in chosen):
+        statements.append({"statement": sentence, "passage": hit.text, **context.get(hit.source, {})})
         rendered.append(f"{sentence} [{hit.source}]")
         sources[hit.source] = {"source": hit.source, "quote": hit.text}
     def check(selection):
         return model.complete(CHECK, {"question": question, "statements": selection}, 6).strip().upper()
 
+    ambiguous_selection = any(source in context for source in sources)
     verdict = check(statements)
     # A selected sentence can omit a condition from the same short passage.
     retried = verdict == "NO" and any(item["statement"] != item["passage"] for item in statements)
     if retried:
-        complete = [{"statement": item["quote"], "passage": item["quote"]} for item in sources.values()]
+        complete = [{"statement": item["quote"], "passage": item["quote"], **context.get(item["source"], {})}
+                    for item in sources.values()]
         verdict = check(complete)
-        if (verdict == "NO" and len(sources) == 1 and dense_first == hits[0].source
+        if (verdict == "NO" and not ambiguous_selection and len(sources) == 1 and dense_first == hits[0].source
                 and dense_first in sources and simple_request(question)):
             verdict = check_passage(model, question, sources[dense_first]["quote"])
         rendered = [f"{item['quote']} [{item['source']}]" for item in sources.values()]
@@ -162,7 +176,7 @@ def answer_from_evidence(question, hits, model, *, diagnose_rejections=False, de
         return withheld("invalid_model_output")
     # The full-passage retry can introduce an unrelated policy. Only trim a
     # verified pair when exactly one passage answers the entire request alone.
-    if (retried and len(sources) == 2 and simple_request(question)
+    if (retried and not ambiguous_selection and len(sources) == 2 and simple_request(question)
             and not re.search(r"\b(each|every|all|compare|versus)\b", question, re.I)):
         pair = list(sources.values())
         verdicts = [check_passage(model, question, item["quote"]) for item in pair]
@@ -174,7 +188,10 @@ def answer_from_evidence(question, hits, model, *, diagnose_rejections=False, de
 
 
 class PolicyQA:
+    copies = None
+
     def __init__(self, passages, *, cache_path=Path(".rag-cache/riverglass-dense.json")):
+        self.copies = copy_groups(passages)
         self.search = DenseRetriever(passages, MiniLMEncoder(), cache_path)
         if os.environ.get("POLICY_SEARCH") == "qdrant":
             from policy_copilot.vector_store import QdrantIndex
@@ -187,6 +204,7 @@ class PolicyQA:
     def with_passages(self, passages):
         """Build an independent in-memory index while sharing the loaded model weights."""
         other = PolicyQA.__new__(PolicyQA)
+        other.copies = copy_groups(passages)
         other.search = DenseRetriever(passages, self.search.encoder, cache_path=None)
         other.reranker = self.reranker
         other.model = self.model
@@ -195,6 +213,7 @@ class PolicyQA:
     def with_vectors(self, passages, vectors):
         """Share loaded models while attaching a worker's precomputed index."""
         other = PolicyQA.__new__(PolicyQA)
+        other.copies = copy_groups(passages)
         other.search = DenseRetriever.from_vectors(passages, self.search.encoder, vectors)
         other.reranker = self.reranker
         other.model = self.model
@@ -212,7 +231,7 @@ class PolicyQA:
                 step.update(output=[hit.source for hit in evidence])
             result = answer_from_evidence(
                 question, evidence, self.model, diagnose_rejections=diagnose_rejections,
-                dense_first=candidates[0].source if candidates else None,
+                dense_first=candidates[0].source if candidates else None, copies=self.copies,
             )
             trace.update(output={"status": result["status"], "reason": result.get("reason"),
                                  "sources": [item["source"] for item in result["citations"]]})
