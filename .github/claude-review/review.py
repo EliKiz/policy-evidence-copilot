@@ -957,7 +957,17 @@ def prepare(ctx: Context, out_dir: Path, now: dt.datetime) -> str:
     set_outputs(model=model)
     summary = ctx.find_summary()
     state = decode_state(summary and summary.get("body"))
-    if event == "workflow_dispatch" and state.get("reviewed_sha") == head:
+    fresh = event == "workflow_dispatch"
+    cached = state.get("reviewed_sha") == head
+    if not fresh and cached and (state.get("report") or {}).get("approval_id"):
+        # A previous attempt may have stopped before it could edit the summary.
+        # Only reuse a clean report when both published checks are still green.
+        statuses = ctx.gh.paginate(f"repos/{ctx.repo}/commits/{head}/statuses")
+        latest = {}
+        for item in statuses:  # GitHub returns newest first.
+            latest.setdefault(item["context"], item["state"])
+        fresh = any(latest.get(name) != "success" for name in (APPROVAL_CONTEXT, STATUS_CONTEXT))
+    if fresh and cached:
         # Retire the cached decision before preparing input. A cancellation or
         # preparation error must not leave a previous approval reusable.
         state.pop("reviewed_sha")

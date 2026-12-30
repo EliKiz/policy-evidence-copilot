@@ -338,6 +338,8 @@ class FakeGitHub:
         return self.contents[name].encode()
 
     def paginate(self, path):
+        if path.endswith("/statuses"):
+            return list(reversed(self.statuses))
         if path.endswith("/reviews"):
             return self.reviews
         if path.endswith("/files"):
@@ -477,6 +479,24 @@ class FlowTests(unittest.TestCase):
         self.assertEqual(review.publish(ctx, mode="verdict", head=HEAD, plan=None, raw=None, review_ok=False),
                          "failure")
         self.assertEqual(len(gh.reviews), 2)
+
+    def test_stale_summary_is_not_enough_after_early_failure(self):
+        gh = FakeGitHub(files=self.files())
+        ctx = make_context(gh)
+        review.prepare(ctx, self.out, NOW)
+        plan = json.loads((self.out / "plan.json").read_text())
+        raw = {"summary": "Clean.", "findings": [], "prior": []}
+        self.assertEqual(review.publish(ctx, mode="review", head=HEAD, plan=plan, raw=raw, review_ok=True),
+                         "success")
+        self.assertEqual(review.prepare(ctx, self.out, NOW), "verdict")
+        self.assertEqual(review.publish(ctx, mode="verdict", head=HEAD, plan=None, raw=None, review_ok=False),
+                         "success")
+        with mock.patch.dict(os.environ, GITHUB_EVENT_NAME="workflow_dispatch", REVIEW_MODEL="invalid model"):
+            with self.assertRaises(SystemExit):
+                review.prepare(ctx, self.out, NOW)
+        self.assertEqual(gh.statuses[-1]["state"], "pending")
+        self.assertEqual(review.prepare(ctx, self.out, NOW), "review")
+        self.assertNotIn("report", review.decode_state(gh.summary))
 
     def test_fresh_review_retires_approval_even_when_interrupted(self):
         for outcome in ("cancelled", "failed", "invalid", "not configured"):
