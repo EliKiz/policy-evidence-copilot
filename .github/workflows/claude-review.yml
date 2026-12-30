@@ -10,6 +10,7 @@ name: Claude PR review
 on:
   pull_request_target:
     types: [opened, reopened, synchronize]
+    branches: [master]  # An approval against another branch must not count for master.
   workflow_dispatch:
     inputs:
       pr:

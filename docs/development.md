@@ -49,7 +49,7 @@ review workflow in a feature pull request.
 ## Independent Claude review
 
 [Claude PR review](../.github/workflows/claude-review.yml) reviews every pull
-request, including pull requests from forks. It acts as an independent critic
+request against `master`, including pull requests from forks. It acts as an independent critic
 for the maintainer, for Codex and for outside contributors.
 
 **Independence.** The workflow runs on `pull_request_target`, so GitHub always
