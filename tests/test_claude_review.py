@@ -812,6 +812,33 @@ class FlowTests(unittest.TestCase):
         self.assertEqual(gh.reviews[0]["state"], "APPROVED")
         self.assertEqual(gh.reviews[0]["commit_id"], HEAD)
 
+    def test_rename_context_never_displaces_an_edit_or_its_excerpt(self):
+        renames = [{"filename": f"new{i}", "previous_filename": f"old{i}", "additions": 0,
+                    "deletions": 0, "changes": 0, "status": "renamed", "identical": True} for i in range(25)]
+        files = renames + self.files()
+        contents = {file["filename"]: "same" for file in renames}
+        for edited in ("a\nb\nc", "a\nb\nc\n" + "extra\n" * 100):
+            gh = FakeGitHub(files=files, contents={**contents, "app.py": edited})
+            with self.subTest(size=len(edited)), mock.patch.object(review, "MAX_CONTEXT_BYTES", 32), \
+                    mock.patch.object(review, "EXCERPT_MARGINS", (0,)):
+                context, skipped, excerpted = review.fetch_context(make_context(gh), HEAD, files, review.number_diff(files))
+                self.assertEqual([item[0] for item in context], ["app.py"])
+                self.assertEqual(bool(excerpted), len(edited) > 10)
+                self.assertEqual(len(skipped), len(renames))
+
+    def test_identical_non_text_and_oversized_renames_are_unreviewable(self):
+        file = {"filename": "new.py", "previous_filename": "old.py", "additions": 0,
+                "deletions": 0, "changes": 0, "status": "renamed"}
+        for data in (b"\xff", b"x" * (review.MAX_REBUILD_FILE_BYTES + 1)):
+            gh = FakeGitHub(files=[file])
+            ctx = make_context(gh)
+            with self.subTest(size=len(data)), mock.patch.object(gh, "raw", return_value=data):
+                self.assertEqual(review.prepare(ctx, self.out, NOW), "verdict")
+                self.assertEqual(review.decode_state(gh.summary)["report"]["unreviewable"], ["new.py"])
+                self.assertEqual(review.publish(ctx, mode="verdict", head=HEAD, plan=None, raw=None, review_ok=False),
+                                 "failure")
+                self.assertEqual(gh.reviews, [])
+
     def test_binary_rename_and_oversize_metadata_cannot_pass(self):
         file = {"filename": "new.py", "previous_filename": "old.py", "additions": 0,
                 "deletions": 0, "changes": 0, "status": "renamed"}
