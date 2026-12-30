@@ -70,6 +70,25 @@ class VectorStoreTests(unittest.TestCase):
         request.side_effect = [{"exists": True}, {}, {"points": [{"id": 0, "score": 1.0}, {"id": 1, "score": 0.0}]}]
         self.assertEqual(len(QdrantIndex(dense).search_vector([1, 0], 5)), 2)
 
+    @patch("policy_copilot.vector_store.today", return_value="2026-06-01")
+    @patch("policy_copilot.vector_store.request")
+    def test_counts_alone_do_not_validate_point_ids_or_dates(self, request, _):
+        encoder = Mock(dimensions=2, identity={"id": "test"})
+        encoder.encode.return_value = [[1, 0], [0, 1], [1, 0], [0, 1]]
+        dense = DenseRetriever([
+            {"id": "a", "text": "first"}, {"id": "b", "text": "second"},
+            {"id": "old", "text": "expired", "valid_to": "2026-05-31"},
+            {"id": "new", "text": "future", "valid_from": "2026-06-02"},
+        ], encoder)
+        request.side_effect = [{"exists": True}, {}]
+        index = QdrantIndex(dense)
+        request.side_effect = None
+        for other in (0, -1, 4, True, "1", 1.0, None, 2, 3):
+            with self.subTest(other=other):
+                request.return_value = {"points": [{"id": 0, "score": 1.0}, {"id": other, "score": 0.5}]}
+                with self.assertRaisesRegex(RuntimeError, "validity" if other in (2, 3) else "point ID"):
+                    index.search_vector([1, 0], 2)
+
     def test_parity_checks_order_and_relevant_candidates_beyond_five(self):
         cases = [{"id": "example", "relevant_ids": ["f"]}]
         scan = [list("abcdef")]
