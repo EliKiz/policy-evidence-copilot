@@ -4,8 +4,6 @@ The development questions are public, and coding agents tune the system against 
 The exam uses other questions, which stay outside the repository. It shows whether an
 improvement also holds for questions nobody has worked on.
 
-No exam has been run yet: the questions still have to be written.
-
 ## Rules
 
 - Keep the exam file outside every folder that a coding agent can read. Do not commit it,
