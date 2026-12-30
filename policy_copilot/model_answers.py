@@ -37,8 +37,11 @@ CHECK_PASSAGE = """Can a reader answer the question using only the context? Repl
 STEPS = {SELECT: "select", CHECK: "check", CHECK_PASSAGE: "check passage"}
 
 
-def check_passage(model, question, passage):
-    return model.complete(CHECK_PASSAGE, {"context": passage, "question": question}, 6).strip().upper()
+def check_passage(model, question, passage, *, source=None):
+    data = {"context": passage, "question": question}
+    if source is not None:
+        data["source"] = source
+    return model.complete(CHECK_PASSAGE, data, 6).strip().upper()
 
 
 def simple_request(question):
@@ -122,10 +125,15 @@ def answer_from_evidence(question, hits, model, *, diagnose_rejections=False, de
         return (copies.get(hit.source, hit.source), hit.text)
 
     first = {identity(hit): hit for hit in reversed(hits)}
-    # Supply document context only where the text alone is ambiguous.
-    ambiguous = {text for _, text in first if sum(other == text for _, other in first) > 1}
-    context = {hit.source: {"source": hit.source} for hit in hits if hit.text in ambiguous}
+    # The selector sees individual sentences. Two different policies can
+    # share one sentence even when the surrounding conditions differ.
     excerpts = [(hit, sentence) for hit in hits for sentence in evidence_sentences(hit.text)]
+    owners = {}
+    for hit, sentence in excerpts:
+        owners.setdefault(sentence, set()).add(identity(hit))
+    # A retry may introduce a shared sentence adjacent to a unique selection.
+    context = {hit.source: {"source": hit.source} for hit, sentence in excerpts if len(owners[sentence]) > 1}
+
     choices = [{"id": number, "text": sentence, **context.get(hit.source, {})}
                for number, (hit, sentence) in enumerate(excerpts, 1)]
     draft = model.complete(SELECT, {"question": question, "sentences": choices}, 96)
@@ -149,17 +157,18 @@ def answer_from_evidence(question, hits, model, *, diagnose_rejections=False, de
     def check(selection):
         return model.complete(CHECK, {"question": question, "statements": selection}, 6).strip().upper()
 
-    ambiguous_selection = any(source in context for source in sources)
+    ambiguous_selection = any(len(owners[item["statement"]]) > 1 for item in statements)
     verdict = check(statements)
     # A selected sentence can omit a condition from the same short passage.
     retried = verdict == "NO" and any(item["statement"] != item["passage"] for item in statements)
     if retried:
-        complete = [{"statement": item["quote"], "passage": item["quote"], **context.get(item["source"], {})}
+        complete = [{"statement": item["quote"], "passage": item["quote"],
+                     **context.get(item["source"], {})}
                     for item in sources.values()]
         verdict = check(complete)
         if (verdict == "NO" and not ambiguous_selection and len(sources) == 1 and dense_first == hits[0].source
                 and dense_first in sources and simple_request(question)):
-            verdict = check_passage(model, question, sources[dense_first]["quote"])
+            verdict = check_passage(model, question, sources[dense_first]["quote"], **context.get(dense_first, {}))
         rendered = [f"{item['quote']} [{item['source']}]" for item in sources.values()]
     if verdict == "NO":
         result = withheld("support_check_rejected")
@@ -179,7 +188,7 @@ def answer_from_evidence(question, hits, model, *, diagnose_rejections=False, de
     if (retried and not ambiguous_selection and len(sources) == 2 and simple_request(question)
             and not re.search(r"\b(each|every|all|compare|versus)\b", question, re.I)):
         pair = list(sources.values())
-        verdicts = [check_passage(model, question, item["quote"]) for item in pair]
+        verdicts = [check_passage(model, question, item["quote"], **context.get(item["source"], {})) for item in pair]
         if sorted(verdicts) == ["NO", "YES"]:
             winner = verdicts.index("YES")
             return {"status": "answered", "answer": rendered[winner],

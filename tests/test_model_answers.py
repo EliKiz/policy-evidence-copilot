@@ -144,6 +144,35 @@ class CitedAnswerTests(unittest.TestCase):
         self.assertEqual([s["source"] for s in select.args[1]["sentences"]], [h.source for h in hits])
         self.assertEqual(check.args[1]["statements"][0]["source"], hits[1].source)
 
+    def test_shared_sentence_uses_document_context_even_when_conditions_differ(self):
+        hits = [Hit("debit.txt#1", "The fee is five dollars. Apply at reception.", 1),
+                Hit("credit.txt#1", "The fee is five dollars. Apply online.", 0.9)]
+        self.model.complete.side_effect = ["[3]", "NO", "YES"]
+        result = answer_from_evidence("How much is the credit fee?", hits, self.model)
+        self.assertEqual(result["citations"], [{"source": hits[1].source, "quote": hits[1].text}])
+        select, check, retry = self.model.complete.call_args_list
+        options = select.args[1]["sentences"]
+        self.assertEqual([options[i]["source"] for i in (0, 2)], [hit.source for hit in hits])
+        for call in (check, retry):
+            self.assertEqual(call.args[1]["statements"][0]["source"], "credit.txt#1")
+
+    def test_retry_and_fallback_label_shared_text_next_to_unique_selections(self):
+        hits = [Hit("debit", "The fee is five dollars. Apply at reception.", 1),
+                Hit("credit", "The fee is five dollars. Apply online.", 0.9)]
+        for selection, checks, sources in [
+            ("[2]", ["NO", "NO"], ["debit"]),
+            ("[2,4]", ["YES", "NO", "YES"], ["debit", "credit"]),
+        ]:
+            with self.subTest(selection=selection):
+                model = Mock()
+                model.complete.side_effect = [selection, "NO", *checks]
+                result = answer_from_evidence("What is the credit fee?", hits, model, dense_first="debit")
+                _, first, retry, *fallback = model.complete.call_args_list
+                for call in (first, retry):
+                    self.assertEqual([s["source"] for s in call.args[1]["statements"]], sources)
+                self.assertEqual([call.args[1]["source"] for call in fallback], sources)
+                self.assertEqual([c["source"] for c in result["citations"]], [] if selection == "[2]" else ["credit"])
+
     def test_copies_of_one_rule_are_quoted_once_and_different_rules_are_not_merged(self):
         rule = "A transfer is free. It takes one day."
         hits = [Hit("faq", rule, 0.9), Hit("policy", rule, 0.8), Hit("other", "A transfer is free.", 0.7)]
