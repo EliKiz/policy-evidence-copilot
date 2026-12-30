@@ -508,6 +508,35 @@ class FlowTests(unittest.TestCase):
                          [("Claude approval", "failure"), ("Claude review", "failure")])
         self.assertEqual(review.prepare(ctx, self.out, NOW), "review")
 
+    def test_dismissal_during_publication_wins_over_fresh_and_cached_success(self):
+        for refresh in (False, True):
+            with self.subTest(refresh=refresh):
+                gh = FakeGitHub(files=self.files())
+                ctx = make_context(gh)
+                mode = review.prepare(ctx, self.out, NOW)
+                plan = json.loads((self.out / "plan.json").read_text())
+                raw = {"summary": "Clean.", "findings": [], "prior": []}
+                if refresh:
+                    self.assertEqual(review.publish(ctx, mode=mode, head=HEAD, plan=plan, raw=raw,
+                                                    review_ok=True), "success")
+                    mode = review.prepare(ctx, self.out, NOW)
+                    self.assertEqual(mode, "verdict")
+                post = gh.post
+
+                def interrupt(path, body):
+                    if body.get("context") == "Claude review" and body["state"] == "success":
+                        gh.reviews[0]["state"] = "DISMISSED"
+                        review.revoke_dismissed(ctx, HEAD)
+                    return post(path, body)
+
+                with mock.patch.object(gh, "post", side_effect=interrupt):
+                    verdict = review.publish(ctx, mode=mode, head=HEAD, plan=plan, raw=raw, review_ok=True)
+                self.assertEqual(verdict, "failure")
+                self.assertEqual([(s["context"], s["state"]) for s in gh.statuses[-2:]],
+                                 [("Claude approval", "failure"), ("Claude review", "failure")])
+                self.assertIn("changes required", gh.summary)
+                self.assertEqual(len(gh.reviews), 1)
+
     def test_stale_summary_is_not_enough_after_early_failure(self):
         gh = FakeGitHub(files=self.files())
         ctx = make_context(gh)
