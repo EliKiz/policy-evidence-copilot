@@ -174,7 +174,8 @@ workflow that reads it. Pull requests from forks cannot.
   has not yet reviewed every label. Real documents are longer and less regular.
 - The new documents were written with the existing held-out questions known, and
   those questions have been inspected during development. The [closed exam](exam.md)
-  is meant to give an unbiased estimate, but its questions do not exist yet.
+  uses questions kept outside
+  the repository for that. Its results are not published here.
 - With 16 answerable and four unanswerable held-out questions, small differences are noise.
 - An exact quote proves where the text came from, not that it fully answers the
   question.
