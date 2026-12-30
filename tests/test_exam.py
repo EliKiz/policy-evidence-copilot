@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from evaluation import exam
+from evaluation import answers, exam
 from evaluation.retrieval import load_dataset
 from policy_copilot.lexical import Hit
 from policy_copilot.model_answers import SELECT
@@ -74,6 +74,21 @@ class ExamTests(unittest.TestCase):
         self.assertIn("Answerable questions without an answer: 1 of 1", output)
         self.assertIn("False answers: 1 of 1", output)
         self.assertIn("Failed: x1, x2", output)
+
+    def test_exam_and_trace_scores_agree_on_refusals(self):
+        first, second = (q["question"] for q in self.questions)
+        for status, passed in [("answered", False), ("abstained", True), ("rejected", True), ("unverified", False)]:
+            with self.subTest(status=status):
+                reply = self.answered() if status == "answered" else {**self.refused(), "status": status}
+                code, output = self.run_exam("--failed", answers={first: self.answered(), second: reply})
+                self.assertEqual(code, 0)
+                self.assertIn("Failed: none" if passed else "Failed: x2", output)
+                if status == "unverified":
+                    self.assertIn("Malformed model output: 1", output)
+                report = {"queries": [{**reply, "id": "x2", "trace_id": "trace"}]}
+                with patch.object(answers, "audit", return_value={"queries": []}), patch.object(answers.tracing, "score") as score:
+                    answers.send_scores(report)
+                    score.assert_called_once_with("trace", "correct refusal", passed)
 
     def test_retrieval_scores_count_partial_hits_and_exclude_unanswerable_questions(self):
         first, second = (q["question"] for q in self.questions)
