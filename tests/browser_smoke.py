@@ -95,16 +95,23 @@ def check_synchronous_upload(browser):
     def publish(route):
         assert route.request.method == "POST"
         route.fulfill(status=200, json={
-            "revision": "synchronous", "documents": [{"name": "sync.txt", "chunks": 1}],
+            "revision": "synchronous", "documents": [
+                {"name": "sync.txt", "chunks": 1},
+                {"name": "mixed.pdf", "chunks": 2, "skipped_pages": [2, 4]},
+            ],
             "demo": False, "uploads": True, "role_access": False,
         })
 
     page.route("**/api/library", publish)
-    page.locator("#file-input").set_input_files({
-        "name": "sync.txt", "mimeType": "text/plain", "buffer": b"Open daily.",
-    })
+    page.locator("#file-input").set_input_files([
+        {"name": "sync.txt", "mimeType": "text/plain", "buffer": b"Open daily."},
+        {"name": "mixed.pdf", "mimeType": "application/pdf", "buffer": b"Stubbed PDF"},
+    ])
     expect(page.get_by_test_id("indexing-status")).to_contain_text("Indexing complete")
-    expect(page.locator("#document-list")).to_contain_text("sync.txt")
+    documents = page.locator("#document-list li")
+    expect(documents.filter(has_text="sync.txt")).to_have_count(1)
+    expect(documents.filter(has_text="sync.txt")).not_to_contain_text("OCR")
+    expect(documents.filter(has_text="mixed.pdf")).to_contain_text("No extractable text on pages 2, 4. Run OCR")
     expect(page.locator("#question")).to_have_value("Draft before upload")
     page.close()
 

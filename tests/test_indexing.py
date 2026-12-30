@@ -334,6 +334,23 @@ class AsyncIndexTests(unittest.TestCase):
         self.assertEqual(self.client.get("/api/library").json(), initial)
         self.assertIsNone(self.redis.get(key(job, "lease")))
 
+    @unittest.skipUnless(find_spec("pypdf"), "Install requirements/pdf.txt")
+    def test_queued_mixed_pdf_lists_skipped_pages_for_that_file_only(self):
+        from tests.test_pdf_ingest import write_pdf
+
+        path = self.root / "guide.pdf"
+        write_pdf(path, [None, "Open daily.", None])
+        files = [("rules.txt", b"First rule."), ("Guide 1.pdf", path.read_bytes())]
+        job = self.client.post("/api/library", headers=self.editor,
+                               files=[("files", pair) for pair in files]).json()["job_id"]
+        self.redis.set(key(job, "result"), json.dumps(index_files(files, Encoder())))
+        self.redis.set(key(job, "status"), "finished")
+        wait_for(lambda: self.job(job)["status"] == "ready")
+        self.assertEqual(self.client.get("/api/library").json()["documents"], [
+            {"name": "rules.txt", "chunks": 1},
+            {"name": "Guide 1.pdf", "chunks": 1, "skipped_pages": [1, 3]},
+        ])
+
     def test_snapshot_failure_preserves_library_and_snapshot(self):
         initial = self.client.get("/api/library").json()
         with chdir(self.root), patch.dict(os.environ, POLICY_SAVE_LIBRARY="1"):

@@ -25,7 +25,10 @@ This is a local demo without user accounts. Keep the published port
 on loopback and use synthetic documents. Anyone with access to the service
 can view the active library and its excerpts, except passages limited to a role. Uploads are limited to 10 files
 of 5 MiB each and 2,000 passages per library. Scanned PDFs require OCR before
-upload. When running Uvicorn directly, install `requirements/pdf.txt` to
+upload. For a PDF that combines text and images, the document list shows
+the page numbers skipped because they had no extractable text. Citations
+keep the original page numbers. Run OCR and upload again to include scans.
+When running Uvicorn directly, install `requirements/pdf.txt` to
 enable PDF uploads.
 
 The Compose CI job exercises the workspace in Chromium at desktop and mobile

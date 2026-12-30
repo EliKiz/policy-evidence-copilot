@@ -210,6 +210,7 @@ class Rating(BaseModel):
 class Document(BaseModel):
     name: str
     chunks: int
+    skipped_pages: list[int] | None = None
 
 
 class LibraryDescription(BaseModel):
