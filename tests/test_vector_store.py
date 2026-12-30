@@ -89,6 +89,21 @@ class VectorStoreTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "validity" if other in (2, 3) else "point ID"):
                     index.search_vector([1, 0], 2)
 
+    @patch("policy_copilot.vector_store.request")
+    def test_query_rejects_non_numeric_and_non_finite_scores(self, request):
+        encoder = Mock(dimensions=2, identity={"id": "test"})
+        encoder.encode.return_value = [[1, 0]]
+        request.side_effect = [{"exists": True}, {}]
+        index = QdrantIndex(DenseRetriever([{"id": "a", "text": "Rule."}], encoder))
+        request.side_effect = None
+        for score in (None, True, "1", float("nan"), float("inf"), float("-inf")):
+            with self.subTest(score=score), self.assertRaisesRegex(RuntimeError, "similarity"):
+                request.return_value = {"points": [{"id": 0, "score": score}]}
+                index.search_vector([1, 0], 1)
+        for score in (-0.5, 0, 1):
+            request.return_value = {"points": [{"id": 0, "score": score}]}
+            self.assertEqual(index.search_vector([1, 0], 1)[0].score, score)
+
     def test_parity_checks_order_and_relevant_candidates_beyond_five(self):
         cases = [{"id": "example", "relevant_ids": ["f"]}]
         scan = [list("abcdef")]

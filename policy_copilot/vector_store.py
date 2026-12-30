@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import math
 import time
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -87,7 +88,10 @@ class QdrantIndex:
             start, end = self.validity[index]
             if not start <= day <= end:
                 raise RuntimeError("Qdrant returned a passage outside its validity period")
-            hits.append(Hit(*self.documents[index], row["score"]))
+            score = row.get("score")
+            if type(score) not in (float, int) or not math.isfinite(score):
+                raise RuntimeError("Invalid Qdrant similarity score")
+            hits.append(Hit(*self.documents[index], score))
         if len(hits) != min(k, expected):
             raise RuntimeError("Incomplete Qdrant search result")
         return sorted(hits, key=lambda hit: (-hit.score, hit.source))
