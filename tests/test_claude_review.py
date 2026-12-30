@@ -80,7 +80,9 @@ class NumberDiffTests(unittest.TestCase):
         diff = review.number_diff([binary, truncated, rename])
         self.assertEqual(diff.unreviewable, ["logo.png", "big.json"])
         self.assertEqual(diff.unchanged, ["new.py"])
-        self.assertEqual(diff.paths, [])
+        self.assertEqual(diff.paths, ["new.py"])
+        self.assertIn('FILE "new.py" (renamed from "old.py", identical text)', diff.text)
+        self.assertEqual(diff.anchors, {})
 
     def test_only_documentation_images_may_skip_text_review(self):
         def entry(filename, **extra):
@@ -790,6 +792,38 @@ class FlowTests(unittest.TestCase):
         plan = json.loads((self.out / "plan.json").read_text())
         self.assertEqual(plan["unreviewable"], ["new.bin", "data.bin", "gone.py"])
         self.assertIn('without text changes: "new.py"', (self.out / "prompt.txt").read_text())
+
+    def test_rename_only_gets_a_real_review_with_both_names_and_no_invented_lines(self):
+        file = {"filename": "new.py", "previous_filename": "old.py", "additions": 0,
+                "deletions": 0, "changes": 0, "status": "renamed"}
+        gh = FakeGitHub(files=[file], contents={"old.py": "value = 10", "new.py": "value = 10"})
+        ctx = make_context(gh)
+        self.assertEqual(review.prepare(ctx, self.out, NOW), "review")
+        prompt = (self.out / "prompt.txt").read_text()
+        self.assertIn('FILE "new.py" (renamed from "old.py", identical text)', prompt)
+        self.assertIn("value = 10", prompt)
+        plan = json.loads((self.out / "plan.json").read_text())
+        self.assertEqual(plan["paths"], ["new.py"])
+        self.assertEqual(plan["anchors"], {})
+        self.assertEqual(gh.reviews, [])
+        raw = {"summary": "Checked rename.", "prior": [], "findings": []}
+        self.assertEqual(review.publish(ctx, mode="review", head=HEAD, plan=plan, raw=raw, review_ok=True),
+                         "success")
+        self.assertEqual(gh.reviews[0]["state"], "APPROVED")
+        self.assertEqual(gh.reviews[0]["commit_id"], HEAD)
+
+    def test_binary_rename_and_oversize_metadata_cannot_pass(self):
+        file = {"filename": "new.py", "previous_filename": "old.py", "additions": 0,
+                "deletions": 0, "changes": 0, "status": "renamed"}
+        gh = FakeGitHub(files=[file], contents={"old.py": "A\x00B", "new.py": "A\x00B"})
+        ctx = make_context(gh)
+        self.assertEqual(review.prepare(ctx, self.out, NOW), "verdict")
+        self.assertEqual(review.publish(ctx, mode="verdict", head=HEAD, plan=None, raw=None, review_ok=False),
+                         "failure")
+        gh = FakeGitHub(files=[file], contents={"old.py": "same", "new.py": "same"})
+        with mock.patch.object(review, "MAX_DIFF_BYTES", 10):
+            self.assertEqual(review.prepare(make_context(gh), self.out, NOW), "stop")
+        self.assertEqual(gh.statuses[-1]["state"], "error")
 
     def test_image_only_pull_request_can_pass_and_names_the_images(self):
         gh = FakeGitHub(files=[{"filename": "docs/images/answer.png", "additions": 0, "deletions": 0,
