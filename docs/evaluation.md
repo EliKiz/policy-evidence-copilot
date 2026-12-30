@@ -124,14 +124,17 @@ python -m evaluation.retrieval --retriever compare --rerank --split held-out
 
 ## Merge gates
 
-Two checks protect quality on every pull request. Both use the development
-questions only, so nobody tunes the system to the held-out ones. The limits record
+Two checks protect quality on every pull request. The quality thresholds
+use development questions only. For retrieval changes, a separate parity
+job compares Qdrant to the in-memory scan on identical vectors on both
+splits and checks role visibility. This checks agreement between backends
+without setting a quality threshold on the held-out questions. The limits record
 the current results, with one complete answer to spare for
 processors not measured yet. They are not targets.
 
 | Check | Fails when |
 |---|---|
-| `Retrieval quality` | More than 1 of 73 questions misses a labeled passage in the reranked top five |
+| `Retrieval quality` | More than 1 of 73 questions misses a labeled passage in the reranked top five, or the required Qdrant comparison fails or is skipped on retrieval changes |
 | `Answer quality` | Fewer than 60 of 73 answers are complete with exact sources, more than 4 displayed answers omit a required sentence, more than 9 of 60 unanswerable questions get an answer, or any output is malformed |
 
 `Answer quality` splits the development questions over five machines and joins the parts

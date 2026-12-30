@@ -4,6 +4,13 @@ on:
   push:
     branches: [master]
     paths:
+      - 'evaluation/qdrant_parity.py'
+      - 'policy_copilot/vector_store.py'
+      - 'compose.yaml'
+      - 'Dockerfile'
+      - '.dockerignore'
+      - 'requirements/api.txt'
+      - 'requirements/pdf.txt'
       - 'evaluation/retrieval.py'
       - 'evaluation/metrics.py'
       - 'policy_copilot/lexical.py'
@@ -34,6 +41,13 @@ jobs:
         # Keep this list equal to the push paths above. A failed diff runs the evaluation.
         run: |
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]] && git diff --quiet HEAD^1 HEAD -- \
+            'evaluation/qdrant_parity.py' \
+            'policy_copilot/vector_store.py' \
+            'compose.yaml' \
+            'Dockerfile' \
+            '.dockerignore' \
+            'requirements/api.txt' \
+            'requirements/pdf.txt' \
             'evaluation/retrieval.py' \
             'evaluation/metrics.py' \
             'policy_copilot/lexical.py' \
@@ -117,16 +131,31 @@ jobs:
           check_development(json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))["dense_reranked"])
           PY
 
+  parity:
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compare Qdrant with the local scan on identical vectors and role filters
+        run: |
+          docker compose build api
+          docker compose up -d qdrant
+          docker compose run --rm -T --no-deps -v "$PWD/evaluation:/app/evaluation:ro" -v "$PWD/data:/app/data:ro" api python -m evaluation.qdrant_parity
+
   gate:
     name: Retrieval quality
-    needs: [changes, compare]
+    needs: [changes, compare, parity]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - name: Pass only if the evaluation passed or had nothing to check
         env:
-          RESULT: ${{ needs.changes.outputs.run }} ${{ needs.compare.result }}
+          RESULT: ${{ needs.changes.outputs.run }} ${{ needs.compare.result }} ${{ needs.parity.result }}
         run: |
-          echo "Evaluation needed, result: $RESULT"
-          [[ "$RESULT" == "true success" || "$RESULT" == "false skipped" ]]
+          echo "Evaluation needed, benchmark, Qdrant: $RESULT"
+          [[ "$RESULT" == "true success success" || "$RESULT" == "false skipped skipped" ]]
