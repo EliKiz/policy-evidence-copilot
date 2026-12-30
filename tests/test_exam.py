@@ -59,6 +59,22 @@ class ExamTests(unittest.TestCase):
         return {"status": "abstained", "reason": "model_reported_unknown", "answer": "No", "citations": [],
                 "dense_top_five": list(ranked), "reranked_top_five": list(ranked)}
 
+    def test_public_smoke_controls_are_present_and_graded(self):
+        raw = (Path(__file__).resolve().parents[1] / "docs/exam-example.json").read_bytes()
+        _, labels, required = exam.parse_exam(raw)
+        cases = {item["id"]: item for item in labels["queries"]}
+        self.assertEqual(set(cases), {"x01", "x02", "x03"})
+        self.assertEqual(cases["x02"]["relevant_ids"], [])
+        self.assertEqual(cases["x03"]["relevant_ids"], [SOURCE])
+        self.assertEqual(required["x01"], required["x03"])
+        self.assertTrue(required["x03"][SOURCE])
+        answers = {row["question"]: self.refused() for row in cases.values()}
+        for reply, failed in [(self.answered(), "x01"), (self.refused(), "x01, x03")]:
+            answers[cases["x03"]["question"]] = reply
+            code, output = self.run_exam("--failed", content=raw.decode(), answers=answers)
+            self.assertEqual(code, 0)
+            self.assertIn("Failed: " + failed, output.splitlines())
+
     def test_prints_totals_without_questions(self):
         first, second = (q["question"] for q in self.questions)
         code, output = self.run_exam("--failed", answers={first: self.answered(), second: self.refused()})

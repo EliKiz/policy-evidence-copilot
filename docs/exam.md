@@ -63,7 +63,15 @@ that the documents do not answer the question.
 
 Save the file, for example as `~/exam/exam.json`. Then read at least 20 questions, half of
 them without an answer, and correct wrong labels. [exam-example.json](exam-example.json)
-shows the format.
+shows the format. It also serves as a public smoke test in Compose.
+
+The public example keeps a difficult paraphrase (x01) alongside a question
+without an answer (x02) and a positive control (x03). With the bundled
+MiniLM model, the two copies of the required rule rank 28th and 29th for
+x01, outside the 20 candidates sent to the reranker. For x03, the same
+rule ranks first. CI lists the x01 miss and requires a correct refusal on
+x02 and a complete answer with the right source on x03. These three
+questions are separate from both evaluation splits and any private exam.
 
 ## Run it
 
