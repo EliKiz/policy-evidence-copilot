@@ -7,7 +7,7 @@ import json
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from threading import Lock
+from threading import Event, Lock
 import time
 import unittest
 from unittest.mock import MagicMock, call, patch
@@ -280,6 +280,33 @@ class AsyncIndexTests(unittest.TestCase):
         self.assertEqual(self.client.post("/api/ask", json={
             "question": "library?", "revision": initial["revision"]}).status_code, 409)
         wait_for(lambda: self.redis.get(key(job, "payload")) is None)
+
+    def test_replacement_during_answer_rejects_the_old_response_and_rating(self):
+        initial = self.client.get("/api/library").json()
+        job = self.upload().json()["job_id"]
+        started, resume = Event(), Event()
+
+        def slow_answer(*args, **kwargs):
+            started.set()
+            self.assertTrue(resume.wait(5))
+            return {"answer": "Old", "answer_id": "obsolete", "status": "answered",
+                    "citations": [], "before": [], "after": []}
+
+        with patch("policy_copilot.model_answers.PolicyQA.answer", side_effect=slow_answer), ThreadPoolExecutor(1) as pool:
+            pending = pool.submit(self.client.post, "/api/ask", json={
+                "question": "When?", "revision": initial["revision"]})
+            try:
+                self.assertTrue(started.wait(2))
+                self.finish(job)
+                wait_for(lambda: self.job(job)["status"] == "ready")
+            finally:
+                resume.set()
+            self.assertEqual(pending.result().status_code, 409)
+        rating = self.client.post("/api/ratings", json={"answer_id": "obsolete", "helpful": True})
+        self.assertEqual(rating.status_code, 404)
+        latest = self.client.get("/api/library").json()
+        self.assertEqual(self.client.post("/api/ask", json={
+            "question": "When?", "revision": latest["revision"]}).status_code, 200)
 
     def test_failure_timeout_and_invalid_result_preserve_library(self):
         initial = self.client.get("/api/library").json()
