@@ -1,0 +1,29 @@
+name: Check dismissed Claude approvals
+on:
+  workflow_run:
+    workflows: [Review dismissed]
+    types: [completed]
+  workflow_dispatch:
+
+permissions: {}
+jobs:
+  reconcile:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+      statuses: write
+    steps:
+      # Never use the triggering branch, its artifacts, caches or its output.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: .github/claude-review
+      - name: Revoke stale approvals using current GitHub data only
+        working-directory: .github/claude-review
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -c 'import review; review.reconcile_dismissals()'

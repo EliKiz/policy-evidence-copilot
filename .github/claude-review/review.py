@@ -767,19 +767,58 @@ class Context:
         self.gh.graphql(UNRESOLVE_MUTATION, {"id": thread.id})
 
 
-def context_from_env() -> Context:
+def github_from_env() -> GitHub:
+    return GitHub(os.environ["GH_TOKEN"], os.environ.get("GITHUB_API_URL", "https://api.github.com"),
+                  os.environ.get("GITHUB_GRAPHQL_URL", "https://api.github.com/graphql"))
+
+
+def context_from_env(number=None) -> Context:
     try:
-        number = int(os.environ.get("PR_NUMBER", ""))
+        number = int(os.environ.get("PR_NUMBER", "") if number is None else number)
     except ValueError:
         raise SystemExit("PR_NUMBER must be a pull request number.") from None
     if number <= 0:
         raise SystemExit("PR_NUMBER must be a pull request number.")
     repo = os.environ["GITHUB_REPOSITORY"]
     server = os.environ.get("GITHUB_SERVER_URL", "https://github.com")
-    gh = GitHub(os.environ["GH_TOKEN"], os.environ.get("GITHUB_API_URL", "https://api.github.com"),
-                os.environ.get("GITHUB_GRAPHQL_URL", "https://api.github.com/graphql"))
+    gh = github_from_env()
     return Context(gh, repo, os.environ.get("GITHUB_REPOSITORY_OWNER") or repo.split("/")[0], number,
                    f"{server}/{repo}/actions/runs/{os.environ.get('GITHUB_RUN_ID', '')}")
+
+
+def revoke_dismissed(ctx: Context, head: str) -> None:
+    """Only invalidate the exact recorded verdict on this head. Never grant an approval."""
+    summary = ctx.find_summary()
+    state = decode_state(summary and summary.get("body"))
+    approval = (state.get("report") or {}).get("approval_id")
+    if not approval or state.get("reviewed_sha") != head:
+        return
+    reviews = ctx.gh.paginate(f"{ctx.pr_path}/reviews")
+    if not any(row["id"] == approval and row["commit_id"] == head
+               and row["user"]["login"] == SUMMARY_AUTHOR and row["state"] == "DISMISSED"
+               for row in reviews):
+        return
+    # A new review may have started or finished during the scan.
+    current = ctx.gh.get(ctx.pr_path)
+    if current["state"] != "open" or current["head"]["sha"] != head:
+        return
+    if (ctx.find_summary() or {}).get("body") != summary["body"]:
+        return
+    ctx.set_status(head, "failure", "Claude approval was dismissed. Run a fresh review", ctx.run_url)
+
+
+def reconcile_dismissals() -> None:
+    """Re-read the open PRs even when the unprivileged event came from a fork."""
+    repo = os.environ["GITHUB_REPOSITORY"]
+    gh = github_from_env()
+    errors = []
+    for pr in gh.paginate(f"repos/{repo}/pulls?state=open"):
+        try:
+            revoke_dismissed(context_from_env(pr["number"]), pr["head"]["sha"])
+        except GitHubError:
+            errors.append(pr["number"])
+    if errors:
+        raise SystemExit(f"Unable to verify approvals for pull requests: {errors}")
 
 
 def set_outputs(**values: str) -> None:
