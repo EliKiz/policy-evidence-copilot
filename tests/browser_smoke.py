@@ -110,7 +110,21 @@ def check_ratings(browser):
     def button(name):
         return rating.get_by_role("button", name=name, exact=True)
 
+    field = page.locator("#question")
+
+    def delayed_answer(route):
+        # Edit the next question while the previous request is still in flight.
+        field.fill("Next draft")
+        route.fulfill(json={**answer, "status": "answered"})
+
+    page.route("**/api/ask", delayed_answer)
+    field.fill("First question")
+    page.locator("#ask-button").click()
+    expect(page.get_by_test_id("answer-status")).to_have_text("answered")
+    expect(field).to_have_value("Next draft")
+
     show(status="answered")
+    expect(field).to_have_value("")
     expect(rating).to_have_count(0)
 
     show(status="answered", answer_id="a1")
