@@ -323,6 +323,17 @@ class AsyncIndexTests(unittest.TestCase):
                 self.assertEqual(self.client.get("/api/library").json(), initial)
                 self.assertIsNone(self.redis.get(key(job, "lease")))
 
+    def test_incomplete_worker_result_cannot_replace_or_persist_the_library(self):
+        initial = self.client.get("/api/library").json()
+        files = [("files", ("guide.md", b"Guide.")), ("files", ("More info.txt", b"Extra."))]
+        with patch("policy_copilot.indexing.persist_library") as persist:
+            job = self.client.post("/api/library", headers=self.editor, files=files).json()["job_id"]
+            self.finish(job, b"Guide.")  # The worker omitted the second file.
+            wait_for(lambda: self.job(job)["status"] == "failed")
+            persist.assert_not_called()
+        self.assertEqual(self.client.get("/api/library").json(), initial)
+        self.assertIsNone(self.redis.get(key(job, "lease")))
+
     def test_snapshot_failure_preserves_library_and_snapshot(self):
         initial = self.client.get("/api/library").json()
         with chdir(self.root), patch.dict(os.environ, POLICY_SAVE_LIBRARY="1"):

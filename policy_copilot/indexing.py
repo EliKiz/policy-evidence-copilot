@@ -75,17 +75,21 @@ def validate_result(raw, names, encoder):
     passages, vectors = data["passages"], data["vectors"]
     if not isinstance(passages, list) or not 1 <= len(passages) <= MAX_PASSAGES:
         raise ValueError("Invalid passages")
-    seen = set()
+    expected = {quote(name) for name in names}
+    seen, files = set(), set()
     for row in passages:
         source, text = row["id"], row["text"]
         if not isinstance(source, str) or not isinstance(text, str):
             raise ValueError("Invalid passage")
         name, sep, location = source.partition("#")
-        if (name not in {quote(n) for n in names} or not sep
+        if (name not in expected or not sep
                 or not re.fullmatch(r"(?:P[1-9][0-9]*-)?L[1-9][0-9]*-C[0-9]+", location)
                 or source in seen or not text.strip() or len(text) > MAX_CHARS or "\x00" in text):
             raise ValueError("Invalid passage")
         seen.add(source)
+        files.add(name)
+    if files != expected:
+        raise ValueError("Incomplete document set")
     unit_vectors(vectors, len(passages), encoder.dimensions)
     return passages, vectors
 
