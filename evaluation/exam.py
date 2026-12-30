@@ -9,7 +9,7 @@ import re
 from statistics import fmean
 import sys
 
-from evaluation.answers import evaluate_answers
+from evaluation.answers import correct_refusal, evaluate_answers
 from evaluation.claude import ClaudeCode, ClaudeError, SavedSearch
 from evaluation.coverage import audit, sentences
 from evaluation.metrics import ranking_metrics
@@ -103,7 +103,7 @@ def grade(report, dataset):
                 scores[stage].append(ranking_metrics(ranked, row["relevant_ids"]))
             passed = row["id"] in complete
         else:
-            passed = row["status"] != "answered"
+            passed = correct_refusal(row)
         if not passed:
             failed.append(row["id"])
     answerable, unanswerable = report["answerable"], report["unanswerable"]

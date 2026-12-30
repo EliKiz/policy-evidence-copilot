@@ -69,6 +69,11 @@ def join(labels, reports):
                                     key=lambda row: order[row["id"]]))
 
 
+def correct_refusal(row):
+    """A malformed reply withholds an answer but fails the exam."""
+    return row["status"] in ("abstained", "rejected")
+
+
 def send_scores(report):
     """Score each traced question with the measures used by the quality gate."""
     complete = {row["id"]: not row["missing"] and row["exact_sources"] for row in audit(report)["queries"]}
@@ -78,7 +83,7 @@ def send_scores(report):
         if row["id"] in complete:
             tracing.score(row["trace_id"], "complete answer", complete[row["id"]])
         else:
-            tracing.score(row["trace_id"], "correct refusal", row["status"] != "answered")
+            tracing.score(row["trace_id"], "correct refusal", correct_refusal(row))
 
 
 def main(argv=None):
