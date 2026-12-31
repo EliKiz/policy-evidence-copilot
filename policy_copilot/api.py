@@ -271,7 +271,7 @@ def acquire_slot(request):
 
 def check_question(request, question):
     # A client written for the local model must opt in before sending evidence to OpenAI.
-    if request.state.luna and request.headers.get("X-Policy-Model") != Luna.name:
+    if getattr(request.state, "luna", False) and request.headers.get("X-Policy-Model") != Luna.name:
         raise HTTPException(400, "To send questions and retrieved text to OpenAI, set X-Policy-Model to gpt-6-luna")
     found = find_personal_data(question)
     if found:
@@ -295,7 +295,8 @@ def checked_answer(qa, question, role, **options):
         return qa.answer(question, role=role, **options)
     except SensitiveEvidenceError:
         raise HTTPException(422, "Possible personal data in retrieved documents. Use synthetic data.") from None
-    except LunaError:
+    except LunaError as error:
+        log_failure(logger, "Unable to answer a question", error)
         raise HTTPException(503, "GPT-6 Luna unavailable. Check Codex sign-in and usage limits.") from None
     except ContextLimitError as error:
         raise HTTPException(422, "Question and evidence exceed the model context") from error

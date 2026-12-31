@@ -116,12 +116,26 @@ class LunaWorkspaceTests(unittest.TestCase):
         self.complete.side_effect = [LunaError("hidden text"), "[]", "bad JSON"]
         def ask():
             return self.client.post("/v1/answers", headers=self.headers, json={"question": "When?"})
-        response = ask()
+        with self.assertLogs("policy.api", level="ERROR") as logs:
+            response = ask()
         self.assertEqual(response.status_code, 503)
         self.assertNotIn("hidden text", response.text)
+        self.assertEqual(len(logs.output), 1)
+        self.assertIn("Unable to answer a question: LunaError at ", logs.output[0])
+        self.assertNotIn("hidden text", logs.output[0])
         self.assertEqual(ask().json()["status"], "abstained")
         self.assertEqual(ask().json()["status"], "unverified")
         self.server.assert_not_called()
+
+    def test_answer_routes_without_lifespan_report_unavailable(self):
+        # A TestClient outside a context manager skips startup.
+        client = self.local_client()
+        self.addCleanup(client.close)
+        for route, fields in [("/api/ask", {"revision": "unknown"}), ("/v1/answers", {})]:
+            response = client.post(route, json={"question": "When?", **fields})
+            self.assertEqual(response.status_code, 503)
+            self.assertEqual(response.json()["detail"], "Model unavailable")
+        self.complete.assert_not_called()
 
     def test_unknown_provider_or_missing_sign_in_fails_at_startup(self):
         with patch.dict(os.environ, POLICY_ANSWER_PROVIDER="lunna"):
