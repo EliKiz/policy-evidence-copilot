@@ -83,6 +83,7 @@
       <section class="research glass" aria-labelledby="research-title">
         <div class="research-head">
           <div class="section-head"><span class="section-icon blue"><svg class="icon"><use href="#i-spark"/></svg></span><h2 id="research-title">Ask the library</h2></div>
+          <span id="luna-badge" class="mode-pill" hidden>GPT-6 Luna</span>
         </div>
         <div class="research-body" id="research-body">
           <div id="welcome">
@@ -115,7 +116,7 @@
         <form id="ask-form" class="composer">
           <label for="question">Your question</label>
           <div class="compose-box"><textarea id="question" rows="2" maxlength="1000" placeholder="Ask a question about your documents…" required></textarea><button id="ask-button" type="submit" aria-label="Ask question"><svg class="icon"><use href="#i-send"/></svg></button></div>
-          <div class="composer-hint"><span>Answers are grounded in the current library</span><span>⌘ / Ctrl + Enter</span></div>
+          <div class="composer-hint"><span id="answer-hint">Answers are grounded in the current library</span><span>⌘ / Ctrl + Enter</span></div>
         </form>
       </section>
     </main>

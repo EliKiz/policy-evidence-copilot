@@ -12,7 +12,7 @@ import sys
 from evaluation.answers import correct_refusal, evaluate_answers
 from evaluation.claude import ClaudeCode, ClaudeError, SavedSearch
 from evaluation.coverage import audit, sentences
-from evaluation.luna import Luna, LunaError
+from policy_copilot.luna import Luna, LunaError
 from evaluation.metrics import ranking_metrics
 from evaluation.retrieval import has_nonempty_strings, load_dataset, original_ids
 from policy_copilot.dense_retrieval import DenseRetriever, MiniLMEncoder

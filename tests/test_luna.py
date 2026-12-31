@@ -5,7 +5,7 @@ import subprocess
 import unittest
 from unittest.mock import patch
 
-from evaluation.luna import Luna, LunaError, final_message
+from policy_copilot.luna import Luna, LunaError, final_message
 
 
 def finished(text):
@@ -16,8 +16,8 @@ def finished(text):
 
 class LunaTests(unittest.TestCase):
     def setUp(self):
-        self.enterContext(patch("evaluation.luna.shutil.which", return_value="/bin/codex"))
-        self.cli = self.enterContext(patch("evaluation.luna.subprocess.run"))
+        self.enterContext(patch("policy_copilot.luna.shutil.which", return_value="/bin/codex"))
+        self.cli = self.enterContext(patch("policy_copilot.luna.subprocess.run"))
         self.login = subprocess.CompletedProcess([], 0, "", "Logged in using ChatGPT\n")
 
     def test_only_stdin_carries_the_question_and_api_credentials_are_excluded(self):

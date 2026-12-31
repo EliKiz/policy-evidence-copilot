@@ -13,11 +13,27 @@ application copies them word for word, and a second check decides whether they
 answer the question. If not, the user gets a refusal.
 
 The quotes are always real, but they can be about the wrong rule. On 9 of 60
-development questions that the documents do not answer, the default model quoted a
+development questions that the documents do not answer, the Compose model quoted a
 similar rule instead of refusing, for example a car loan rule for a mortgage
 question. Check that the source is about your product.
 
 ## Try it
+
+### Personal workspace with GPT-6 Luna
+
+With the [Python dependencies and Codex CLI](docs/usage.md#personal-workspace-with-gpt-6-luna)
+installed, sign in to Codex with ChatGPT and run:
+
+```sh
+bash start_luna.sh
+```
+
+Open <http://127.0.0.1:8000>. The web workspace and API use GPT-6 Luna.
+Search and reranking run on your computer. OpenAI receives the question
+and matching excerpts. Use synthetic data only. This mode uses your
+subscription limits and is for one person on a trusted machine.
+
+### Local inference with Docker Compose
 
 You need Docker with Compose v2, about 8 GB of memory for Docker and several GB of
 disk space. The first start downloads the models. The answer model is a 2.7 GB file.
@@ -47,17 +63,19 @@ flowchart LR
     Q[Question] --> D[Vector search<br/>top 20]
     C --> D
     D --> E[Cross-encoder<br/>top 5]
-    E --> F[Qwen selects<br/>sentences]
+    E --> F[Luna or Qwen selects<br/>sentences]
     F --> G{Do they answer<br/>the question?}
     G -- yes --> H[Exact quotes<br/>with sources]
     G -- no --> I[Refusal]
 ```
 
-Everything runs locally on CPU: MiniLM embeddings, a MiniLM cross-encoder and
-Qwen3.5-4B in a separate llama.cpp server. FastAPI serves the API and web interface, Qdrant searches
-the bundled library, and a Redis worker indexes uploads in the background.
+Both modes use MiniLM embeddings, a MiniLM cross-encoder and the same
+sentence selection and verification steps. The Luna launcher uses in-memory
+search and indexes uploads synchronously. Compose uses Qwen3.5-4B in a
+local llama.cpp server, Qdrant for the bundled library and a Redis worker
+for uploads. FastAPI serves both the API and the web interface.
 
-## Results
+## Qwen results in CI
 
 | Questions | Complete answers with the right sources | Unanswerable, correctly refused |
 |---|---:|---:|

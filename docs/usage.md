@@ -3,6 +3,51 @@
 All examples run from the repository root. Use synthetic documents only: the
 service has no user accounts and is meant for one local machine.
 
+## Personal workspace with GPT-6 Luna
+
+Install Python 3.11 or 3.12 and the [Codex CLI](https://learn.chatgpt.com/docs/auth).
+Use ChatGPT sign-in. The launcher rejects API key sign-in. For a first run on
+macOS, set up the environment from the repository root.
+
+```sh
+python3.12 -m venv .venv
+.venv/bin/python -m pip install torch==2.10.0 -r requirements/embeddings.txt -r requirements/api.txt -r requirements/pdf.txt
+codex login status
+bash start_luna.sh
+```
+
+After setup, run only `bash start_luna.sh`. Open <http://127.0.0.1:8000> and
+look for **GPT-6 Luna** above the question. Stop with Ctrl+C. The launcher
+sets `POLICY_ANSWER_PROVIDER=luna` for the API and runs one worker on loopback.
+Use it only on your own trusted machine. Do not expose it through a proxy,
+public tunnel or shared service. Local processes can use the signed-in account's
+allowance by asking questions. See [Codex non-interactive mode](https://learn.chatgpt.com/docs/non-interactive-mode).
+
+The question, matching passages and sometimes their source IDs go to OpenAI.
+Use synthetic files and questions only. Review [training settings](https://help.openai.com/en/articles/7730893-data-controls-in-chatgpt)
+before use. Each selection and evidence check runs in a fresh ephemeral Codex
+session at low effort. This uses the same adapter as the [Luna exam](exam.md#with-gpt-6-luna).
+The launcher uses local MiniLM search without a separate Qwen server, Redis
+or Qdrant by default. To allow uploads, set `POLICY_EDITOR_KEY` in your shell
+before launching. A native run does not load Compose's `.env`.
+
+`GET /health` and `GET /api/library` report `answer_model: gpt-6-luna` in
+this mode. The web client shows the destination before asking. Direct API
+clients must acknowledge the remote model on both answer routes, including
+when using a role key. The header cannot change the server's provider.
+
+```sh
+curl -H 'Content-Type: application/json' -H 'X-Policy-Model: gpt-6-luna' \
+  http://127.0.0.1:8000/v1/answers \
+  -d '{"question":"Can I lock a misplaced debit card?"}'
+```
+
+A missing or wrong model header returns HTTP 400. A Codex failure returns
+HTTP 503. A malformed reply produces an unverified answer without citations.
+There is no automatic fallback to another provider. To run with local
+inference instead, stop the launcher and start Compose. Compose and the
+standard CI quality checks continue to use Qwen and need no ChatGPT login.
+
 ## Use the workspace
 
 By default the workspace starts with the 299 synthetic Riverglass passages. Select a
@@ -111,9 +156,10 @@ or sent to the answer model.
 This catches common mistakes, not everything. It accepts a range of two
 round amounts such as "5000-10000", so it misses an identifier that looks the same.
 It also misses names without such words,
-street addresses and details that identify someone together. Uploaded documents and
-command line questions are not checked. Add a local entity recognizer, such as
-Presidio, before you connect a model outside your own network.
+street addresses and details that identify someone together. The Luna workspace
+also checks retrieved text and decoded source names before the first model call.
+A match blocks that request with HTTP 422. This is a heuristic and does not
+sanitize uploads. Keep real personal or confidential data out of this demo.
 
 ## Indexing jobs
 

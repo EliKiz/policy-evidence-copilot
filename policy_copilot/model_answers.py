@@ -6,11 +6,13 @@ import json
 from pathlib import Path
 import re
 from urllib.error import HTTPError
+from urllib.parse import unquote
 from urllib.request import Request, urlopen
 
 from policy_copilot import tracing
 from policy_copilot.dense_retrieval import DenseRetriever, MiniLMEncoder
 from policy_copilot.ingest import evidence_sentences
+from policy_copilot.luna import Luna
 from policy_copilot.personal_data import find_personal_data
 from policy_copilot.reranking import MiniLMReranker, rerank_hits
 
@@ -196,10 +198,14 @@ def answer_from_evidence(question, hits, model, *, diagnose_rejections=False, de
     return {"status": "answered", "answer": "\n".join(rendered), "citations": list(sources.values())}
 
 
+class SensitiveEvidenceError(ValueError):
+    """A retrieved passage or its source may contain personal data."""
+
+
 class PolicyQA:
     copies = None
 
-    def __init__(self, passages, *, cache_path=Path(".rag-cache/riverglass-dense.json")):
+    def __init__(self, passages, *, cache_path=Path(".rag-cache/riverglass-dense.json"), model=None):
         self.copies = copy_groups(passages)
         self.search = DenseRetriever(passages, MiniLMEncoder(), cache_path)
         if os.environ.get("POLICY_SEARCH") == "qdrant":
@@ -207,7 +213,7 @@ class PolicyQA:
 
             self.search.index = QdrantIndex(self.search)
         self.reranker = MiniLMReranker()
-        self.model = ServerModel()
+        self.model = ServerModel() if model is None else model
         tracing.client()  # Report an incomplete Langfuse setup at startup.
 
     def with_passages(self, passages):
@@ -238,6 +244,12 @@ class PolicyQA:
             with tracing.step("rerank", as_type="retriever") as step:
                 evidence = rerank_hits(question, candidates, self.reranker)[:5]
                 step.update(output=[hit.source for hit in evidence])
+            # Ingestion URL-encodes filenames. Check those and the entire passage before selection.
+            if isinstance(self.model, Luna) and (
+                find_personal_data(question)
+                or any(find_personal_data(hit.text) or find_personal_data(unquote(hit.source)) for hit in evidence)
+            ):
+                raise SensitiveEvidenceError("Possible personal data in the question or retrieved documents")
             result = answer_from_evidence(
                 question, evidence, self.model, diagnose_rejections=diagnose_rejections,
                 dense_first=candidates[0].source if candidates else None, copies=self.copies,

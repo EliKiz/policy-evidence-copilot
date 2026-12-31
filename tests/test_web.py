@@ -17,6 +17,7 @@ if HAS_API:
     from fastapi.testclient import TestClient
     from policy_copilot.api import app
     from policy_copilot.dense_retrieval import DenseRetriever
+    from policy_copilot.luna import Luna, LunaError
     from policy_copilot.model_answers import PolicyQA
     from policy_copilot.web_library import MAX_FILE_BYTES
 
@@ -49,6 +50,87 @@ def fake_qa(passages):
     qa.reranker = Reranker()
     qa.model = Model()
     return qa
+
+
+@unittest.skipUnless(HAS_API, "Install requirements/api-test.txt")
+class LunaWorkspaceTests(unittest.TestCase):
+    def setUp(self):
+        from contextlib import chdir
+
+        root = Path(self.enterContext(TemporaryDirectory()))
+        self.enterContext(chdir(root))
+        path = root / "corpus.json"
+        path.write_text(json.dumps({"passages": [{"id": "hours#1", "text": "The library opens at noon."}]}))
+        self.enterContext(patch.dict(os.environ, POLICY_CORPUS=str(path), POLICY_ANSWER_PROVIDER="luna",
+                                     POLICY_EDITOR_KEY=EDITOR_KEY, POLICY_SAVE_LIBRARY="0", POLICY_SEARCH="",
+                                     POLICY_REDIS_URL="", LANGFUSE_PUBLIC_KEY=""))
+        self.enterContext(patch("policy_copilot.model_answers.MiniLMEncoder", return_value=Encoder()))
+        self.enterContext(patch("policy_copilot.model_answers.MiniLMReranker", return_value=Reranker()))
+        self.server = self.enterContext(patch("policy_copilot.model_answers.ServerModel"))
+        self.login = self.enterContext(patch.object(Luna, "__init__", return_value=None))
+        self.complete = self.enterContext(patch.object(Luna, "complete", return_value="[]"))
+        self.client = self.enterContext(self.local_client())
+        self.headers = {"X-Policy-Model": "gpt-6-luna"}
+
+    def local_client(self, host="127.0.0.1"):
+        return TestClient(app, base_url="http://127.0.0.1", client=(host, 51000))
+
+    def upload(self, text, name="guide.txt"):
+        response = self.client.post("/api/library", headers=EDITOR, files={"files": (name, text)})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["answer_model"], "gpt-6-luna")
+        return response.json()["revision"]
+
+    def test_both_endpoints_use_luna_after_a_library_replacement(self):
+        self.assertEqual(self.client.get("/health").json()["answer_model"], "gpt-6-luna")
+        self.assertEqual(self.client.get("/api/library").json()["answer_model"], "gpt-6-luna")
+        revision = self.upload("The library opens at five.")
+        self.complete.side_effect = ["[1]", "YES", "[1]", "YES"]
+        for route, fields, quote in [("/v1/answers", {}, "The library opens at noon."),
+                                     ("/api/ask", {"revision": revision}, "The library opens at five.")]:
+            response = self.client.post(route, headers=self.headers, json={"question": "When?", **fields})
+            self.assertEqual(response.json()["citations"][0]["quote"], quote)
+            self.assertIn(quote, response.json()["answer"])
+        self.login.assert_called_once()
+        self.server.assert_not_called()
+
+    def test_local_model_clients_remote_peers_and_personal_data_never_reach_luna(self):
+        revision = self.client.get("/api/library").json()["revision"]
+        for route, fields in [("/api/ask", {"revision": revision}), ("/v1/answers", {})]:
+            data = {"question": "When?", **fields}
+            self.assertEqual(self.client.post(route, json=data).status_code, 400)
+            with self.local_client("192.0.2.4") as other:
+                self.assertEqual(other.post(route, headers=self.headers, json=data).status_code, 403)
+            data["question"] = "Contact test@example.org"
+            self.assertEqual(self.client.post(route, headers=self.headers, json=data).status_code, 422)
+        for name, text in [("example.txt", "Contact reader@example.org."),
+                           ("reader@example.org.txt", "The library opens at ten.")]:
+            revision = self.upload(text, name)
+            response = self.client.post("/api/ask", headers=self.headers,
+                                        json={"question": "When?", "revision": revision})
+            self.assertEqual(response.status_code, 422)
+            self.assertNotIn("reader@", response.text)
+        self.complete.assert_not_called()
+
+    def test_luna_failure_releases_slot_without_falling_back_or_echoing_output(self):
+        self.complete.side_effect = [LunaError("hidden text"), "[]", "bad JSON"]
+        def ask():
+            return self.client.post("/v1/answers", headers=self.headers, json={"question": "When?"})
+        response = ask()
+        self.assertEqual(response.status_code, 503)
+        self.assertNotIn("hidden text", response.text)
+        self.assertEqual(ask().json()["status"], "abstained")
+        self.assertEqual(ask().json()["status"], "unverified")
+        self.server.assert_not_called()
+
+    def test_unknown_provider_or_missing_sign_in_fails_at_startup(self):
+        with patch.dict(os.environ, POLICY_ANSWER_PROVIDER="lunna"):
+            with self.assertRaisesRegex(ValueError, "POLICY_ANSWER_PROVIDER"), self.local_client():
+                self.fail("Unknown provider accepted")
+        self.login.side_effect = LunaError("Sign in first")
+        with self.assertRaises(LunaError), self.local_client():
+            self.fail("Started without a ChatGPT session")
+        self.server.assert_not_called()
 
 
 @unittest.skipUnless(HAS_API, "Install requirements/api-test.txt")

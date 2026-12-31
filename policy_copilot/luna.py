@@ -1,4 +1,4 @@
-"""Use the local Codex CLI with ChatGPT sign-in for closed exam answers."""
+"""Use the local Codex CLI with ChatGPT sign-in for the personal workspace and the exam."""
 
 import json
 import os
@@ -9,7 +9,7 @@ import tempfile
 
 
 class LunaError(RuntimeError):
-    """A safe error for the exam console. Never include CLI output or a prompt."""
+    """A safe error for the caller. Never include CLI output or a prompt."""
 
 
 class Luna:
@@ -34,7 +34,7 @@ class Luna:
                 cwd=folder, env=self.env, timeout=180,
             )
         except subprocess.TimeoutExpired:
-            raise LunaError("Codex timed out. No partial run was scored.") from None
+            raise LunaError("Codex timed out.") from None
         except (OSError, UnicodeError):
             raise LunaError("Could not run Codex. Check codex login status and the CLI version.") from None
 
@@ -72,11 +72,11 @@ def final_message(output):
             if kind not in ("item.started", "item.updated", "item.completed") or item["type"] not in (
                 "reasoning", "agent_message"
             ):
-                raise LunaError("Unexpected Codex event. The exam stopped.")
+                raise LunaError("Unexpected Codex event.")
             if kind == "item.completed" and item["type"] == "agent_message":
                 messages.append(item["text"])
         if events[-1]["type"] == "turn.completed" and len(messages) == 1 and isinstance(messages[0], str):
             return re.sub(r"^```\w*\s*(.*?)\s*```$", r"\1", messages[0].strip(), flags=re.S)
     except (ValueError, KeyError, IndexError, TypeError):
         pass
-    raise LunaError("Codex did not return one completed message. The exam stopped.")
+    raise LunaError("Codex did not return one completed message.")
