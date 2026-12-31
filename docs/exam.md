@@ -19,6 +19,35 @@ whole disk can still open the file. An encrypted disk image, opened only for the
 closes that gap. The model server sees the questions, so turn off prompt logging there,
 for example in LM Studio.
 
+## Compare a new model
+
+One command decides whether a new Claude or GPT model should replace the current one:
+
+```sh
+python3 -m evaluation.compare gpt-7-luna
+```
+
+1. Both models answer the public development questions three times. If the new model gives a
+   false answer or clearly fewer complete answers, it stops here.
+2. GPT-6.3 Astra and Claude Opus 5.6 write a new exam of 100 questions, half each. Each checks
+   the labels of the other, and disputed questions are dropped. Nobody has worked on these
+   questions, so the exam does not wear out.
+3. Both models take the exam three times. The totals are also shown for each author, because a
+   model may find questions from its own vendor easier.
+
+The rule is fixed before the results are known. The model changes only if it gives no false
+answer in any run and leads by at least five complete answers on average, or if the current
+model gives false answers. Then change `CURRENT` in `evaluation/compare.py`. Totals from two
+different exams cannot be compared.
+
+It runs on the maintainer's computer with Docker, the Codex CLI signed in with ChatGPT and a token
+from `claude setup-token`. It uses the limits of both subscriptions. The exam is saved in
+`~/exam` with the totals. If the last step fails, continue with
+`--exam ~/exam/exam-DATE.json`. Turn off model training with both vendors first, see below.
+Read some of the questions afterwards: two models can share a mistake.
+
+The rest of this page describes an exam written and run by hand.
+
 ## Write the questions
 
 Use a new chat without access to this repository, preferably with a model from another

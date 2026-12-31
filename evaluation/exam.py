@@ -41,13 +41,9 @@ def parse_exam(raw: bytes):
     if not isinstance(cases, list) or not cases:
         raise ExamFormatError("The exam has no questions")
 
-    day = today()
-    texts = {}
-    for passage in corpus["passages"]:
-        start, end = validity(passage)
-        if "duplicate_of" not in passage and start <= day <= end:
-            texts[passage["id"]] = sentences(passage["text"])
-    seen = {normalize(q["question"]) for q in development["queries"] + held_out["queries"]}
+    texts = quotable(corpus)
+    known = {passage["id"] for passage in corpus["passages"]}
+    seen = public_questions(development, held_out)
     ids, problems, queries, required = set(), [], [], {}
     for number, case in enumerate(cases, 1):
         # Messages repeat IDs, so an ID must be too short to be a question.
@@ -58,16 +54,7 @@ def parse_exam(raw: bytes):
         key, needed = case["id"], case["required"]
         if key in ids:
             problems.append(f"{key}: the ID is used twice")
-        if normalize(case["question"]) in seen:
-            problems.append(f"{key}: the question repeats an earlier or a public one")
-        for source, items in needed.items():
-            if source not in texts:
-                known = any(source == passage["id"] for passage in corpus["passages"])
-                problems.append(f"{key}: {source if known else 'a passage ID'} is "
-                                + ("a copy or not in force" if known else "unknown"))
-            elif (not isinstance(items, list) or not items or any(not isinstance(i, str) for i in items)
-                  or not set(items) <= texts[source]):
-                problems.append(f"{key}: the sentences for {source} must be complete and word for word")
+        problems += [f"{key}: {problem}" for problem in label_problems(case, texts, known, seen)]
         ids.add(key)
         seen.add(normalize(case["question"]))
         queries.append({"id": key, "question": case["question"], "relevant_ids": list(needed)})
@@ -77,6 +64,35 @@ def parse_exam(raw: bytes):
     if len({bool(query["relevant_ids"]) for query in queries}) < 2:
         raise ExamFormatError("The exam needs questions with and without an answer")
     return corpus, {"version": corpus["version"], "split": "exam", "queries": queries}, required
+
+
+def quotable(corpus):
+    """Sentences by passage ID that a question may need: in force, readable by everyone and not a copy."""
+    day = today()
+    texts = {}
+    for passage in corpus["passages"]:
+        start, end = validity(passage)
+        if "duplicate_of" not in passage and start <= day <= end:
+            texts[passage["id"]] = sentences(passage["text"])
+    return texts
+
+
+def public_questions(*datasets):
+    return {normalize(query["question"]) for dataset in datasets for query in dataset["queries"]}
+
+
+def label_problems(case, texts, known, seen):
+    """Problems of one question, without its text."""
+    problems = []
+    if normalize(case["question"]) in seen:
+        problems.append("the question repeats an earlier or a public one")
+    for source, items in case["required"].items():
+        if source not in texts:
+            problems.append(f"{source} is a copy or not in force" if source in known else "a passage ID is unknown")
+        elif (not isinstance(items, list) or not items or any(not isinstance(i, str) for i in items)
+              or not set(items) <= texts[source]):
+            problems.append(f"the sentences for {source} must be complete and word for word")
+    return problems
 
 
 def normalize(question):

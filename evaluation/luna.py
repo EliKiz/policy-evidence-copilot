@@ -15,7 +15,8 @@ class LunaError(RuntimeError):
 class Luna:
     name = "gpt-6-luna"
 
-    def __init__(self):
+    def __init__(self, name=name, effort="low", timeout=180):
+        self.name, self.effort, self.timeout = name, effort, timeout
         self.program = shutil.which("codex")
         if not self.program:
             raise LunaError("Install the Codex CLI and sign in with ChatGPT.")
@@ -31,7 +32,7 @@ class Luna:
         try:
             return subprocess.run(
                 [self.program, *args], input=prompt, capture_output=True, encoding="utf-8",
-                cwd=folder, env=self.env, timeout=180,
+                cwd=folder, env=self.env, timeout=self.timeout,
             )
         except subprocess.TimeoutExpired:
             raise LunaError("Codex timed out. No partial run was scored.") from None
@@ -43,7 +44,7 @@ class Luna:
         prompt = instruction + "\n\n" + json.dumps(data, ensure_ascii=False)
         with tempfile.TemporaryDirectory() as folder:
             args = [
-                "exec", "--model", self.name, "--effort", "low", "--json", "--ephemeral",
+                "exec", "--model", self.name, "--effort", self.effort, "--json", "--ephemeral",
                 "--ignore-user-config", "--skip-git-repo-check", "--sandbox", "read-only",
                 "--no-read-memories", "--no-subagents", "--web-search", "disabled",
                 "-c", 'forced_login_method="chatgpt"', "-c", 'approval_policy="never"',

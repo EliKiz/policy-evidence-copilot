@@ -16,6 +16,7 @@ on:
       - 'evaluation/answers.py'
       - 'evaluation/coverage.py'
       - 'evaluation/exam.py'
+      - 'evaluation/compare.py'
       - 'evaluation/claude.py'
       - 'evaluation/claude.Dockerfile'
       - 'evaluation/exam_claude.sh'
@@ -55,6 +56,11 @@ jobs:
           # x01 is a known retrieval miss. Keep it visible. x02 must
           # refuse and x03 must produce the required sentence and source.
           grep -Eq '^Failed: (none|x01)$' exam.txt
+      - name: Search the development questions as the model comparison does
+        run: |
+          docker compose --profile exam run --rm -T --no-deps --entrypoint python exam \
+            -m evaluation.retrieval --retriever compare --rerank --split development |
+            jq -e '[.dense, .dense_reranked | .queries | length] == [133, 133]'
       - name: Run both exam containers without calling Claude
         run: |
           export POLICY_EXAM_FILE="$PWD/docs/exam-example.json" CLAUDE_CODE_OAUTH_TOKEN=made-up
