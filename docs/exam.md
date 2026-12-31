@@ -19,6 +19,46 @@ whole disk can still open the file. An encrypted disk image, opened only for the
 closes that gap. The model server sees the questions, so turn off prompt logging there,
 for example in LM Studio.
 
+## Compare a new model
+
+One command decides whether a new Claude or GPT model should replace the current one:
+
+```sh
+python3 -m evaluation.compare gpt-7-luna
+```
+
+1. Both models answer the public development questions three times. If the new model gives a
+   false answer or clearly fewer complete answers, it stops here.
+2. GPT-6.3 Astra and Claude Opus 5.6 write a new exam of 100 questions, half each. Each checks
+   the labels of the other, and disputed questions are dropped. A new exam each time means that
+   nobody can tune the system on it. If one of them is compared itself, another model of the
+   same vendor writes in its place.
+3. Both models take the exam three times. The totals are also shown for each vendor's half,
+   because a model may find questions from its own vendor easier.
+
+The rule is fixed before the results are known. The new model must give no false answer in any
+run. It then replaces the current one in two cases:
+
+- It gives at least five complete answers more on average. Smaller leads are often chance,
+  and even this one is no proof.
+- The current model gives the same false answer in two runs, and the new one is not behind on
+  complete answers.
+
+Then change `CURRENT` in `evaluation/compare.py`. Totals from two different exams cannot be
+compared. "Unreadable" counts answers in a wrong format. The product refuses in that case.
+
+It runs on the maintainer's computer with Python 3.11 or later, Docker, the Codex CLI signed in
+with ChatGPT and a token from `claude setup-token`. It uses the limits of both subscriptions.
+The exam and the totals are saved in `~/exam`, which only your user can open. After a failure or
+Ctrl-C start the command again. It repeats step 1, but confirmed exam questions are kept if the
+same two models write the exam. If the exam is already complete, add the `--exam` option that the
+command prints to go straight to step 3. A model cannot take an exam that it helped to write.
+
+Turn off model training with both vendors first, see below. Read some of the questions
+afterwards: two models can share a mistake.
+
+The rest of this page describes an exam written and run by hand.
+
 ## Write the questions
 
 Use a new chat without access to this repository, preferably with a model from another
