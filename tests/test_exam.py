@@ -196,6 +196,33 @@ class ExamTests(unittest.TestCase):
             with patch("sys.stdin", io.StringIO(saved)):
                 self.assertIn("API error 401", self.run_exam("--claude", "program")[1])
 
+    def test_luna_reuses_one_search_and_grades_three_independent_runs(self):
+        ranks = {"dense_top_five": [SOURCE], "reranked_top_five": [SOURCE]}
+        saved = {"exam": hashlib.sha256(json.dumps({"questions": self.questions}).encode()).hexdigest()[:12],
+                 "found": {"x1": ranks, "x2": ranks}}
+        with (patch.object(exam.Luna, "__init__", return_value=None),
+              patch.object(exam.Luna, "complete") as complete,
+              patch.object(exam, "ClaudeCode") as claude,
+              patch.object(exam, "search") as search,
+              patch("sys.stdin", io.StringIO(json.dumps(saved)))):
+            complete.side_effect = [json.dumps(list(range(1, len(self.sentences) + 1))), "YES", "[]"] * 3
+            code, output = self.run_exam("--luna", "--runs", "3")
+            self.assertEqual(code, 0)
+            self.assertIn("Run 3 of 3", output)
+            self.assertEqual(output.count("Model: gpt-6-luna"), 3)
+            self.assertEqual(output.count("Complete answers with exact sources: 1 of 1"), 3)
+            self.assertEqual(output.count("False answers: 0 of 1"), 3)
+            self.assertEqual(complete.call_count, 9)
+            search.assert_not_called()
+            claude.assert_not_called()
+
+    def test_luna_requires_a_matching_exam_before_login(self):
+        with patch.object(exam, "Luna") as luna, patch("sys.stdin", io.StringIO('{"exam": "other"}')):
+            code, output = self.run_exam("--luna")
+            self.assertEqual(code, 1)
+            self.assertIn("belong to another exam file", output)
+            luna.assert_not_called()
+
     def test_check_fingerprints_the_exact_bytes_it_validated(self):
         content = "\ufeff" + json.dumps({"questions": self.questions}) + "  "
         digest = hashlib.sha256(content.encode("utf-8")).hexdigest()[:12]

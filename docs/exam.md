@@ -120,3 +120,37 @@ Otherwise a later Claude model could learn the exam. Anthropic then
 
 The first line contains a fingerprint of the file. Compare two results only when it is
 the same.
+
+### With GPT-6 Luna
+
+Use the same exam file and project revision as for Haiku. Start Docker and sign
+in to the Codex CLI with ChatGPT on the host. Check that `codex login status`
+reports ChatGPT sign-in. The script uses Python 3.11 or later on the host and
+the existing Compose search service. No local answer server is needed.
+
+```sh
+POLICY_EXAM_FILE=~/exam/exam.json bash evaluation/exam_openai.sh --runs 3
+```
+
+If the variable is unset, the script prompts for a path in the terminal with
+echo off. Paste the path without quotes. To try the public example, use
+`POLICY_EXAM_FILE=docs/exam-example.json` from the repository root.
+
+Search runs once. The host checks the exam fingerprint and reuses the ranked
+passages for every run. Compare the fingerprint and retrieval scores with
+Haiku's before comparing answers. Each selection or evidence check starts a
+fresh `codex exec` with `gpt-6-luna` at low effort. The two CLIs add different
+instructions around the same selection and verification prompts. The grader
+and the handling of malformed replies are shared.
+
+The questions and retrieved evidence go to OpenAI. Use synthetic questions,
+keep the exam file outside the checkout and close coding agents during the
+exam. The CLI runs in an empty temporary directory with ephemeral sessions,
+history off, read-only permissions, and shell, apps and web search disabled.
+The script prints totals and optionally failed IDs with `--failed`. It keeps
+the ChatGPT login on the host and rejects API key sign-in.
+
+Each question can use several calls against the subscription's usage limits.
+A CLI failure interrupts the exam. Only completed runs count. If you finish
+two runs before an interruption, use `--runs 1` with the same file and revision
+to collect the last result.
