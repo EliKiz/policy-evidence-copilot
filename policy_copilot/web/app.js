@@ -3,7 +3,7 @@
 const $ = (id) => document.getElementById(id);
 const state = {
   roleKey: "", revision: null, demo: false, asking: false, uploading: false, jobId: null,
-  roleSequence: 0, askSequence: 0, librarySequence: 0
+  roleSequence: 0, askSequence: 0, librarySequence: 0, luna: false
 };
 const names = {
   access: "Account access", accounts: "Accounts", address: "Address changes",
@@ -80,6 +80,11 @@ function renderLibrary(data) {
   if (state.revision && state.revision !== data.revision) invalidateAnswers();
   state.revision = data.revision;
   state.demo = Boolean(data.demo);
+  state.luna = data.answer_model === "gpt-6-luna";
+  $("luna-badge").hidden = !state.luna;
+  $("answer-hint").textContent = state.luna
+    ? "OpenAI receives your question and matching excerpts. Use synthetic data only."
+    : "Answers are grounded in the current library";
   $("editor").hidden = !data.uploads;
   $("access").hidden = !data.role_access;
   $("access-role").textContent = data.role || "everyone";
@@ -361,7 +366,8 @@ async function askQuestion(event) {
   try {
     const data = await request("/api/ask", {
       method: "POST",
-      headers: { "Content-Type": "application/json", ...roleHeaders() },
+      headers: { "Content-Type": "application/json", ...roleHeaders(),
+        ...(state.luna ? { "X-Policy-Model": "gpt-6-luna" } : {}) },
       body: JSON.stringify({ question, revision })
     });
     if (sequence !== state.askSequence || revision !== state.revision) return;
