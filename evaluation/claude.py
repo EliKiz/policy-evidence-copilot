@@ -34,6 +34,7 @@ class ClaudeCode:
             raise ClaudeError("Set CLAUDE_CODE_OAUTH_TOKEN")
         self.usage = {"calls": 0, "input_tokens": 0, "output_tokens": 0}
         self.malformed = []
+        self.wait = time.sleep  # A caller can replace it to stop between attempts.
 
     def complete(self, instruction, data, limit):
         for wait in (10, 60, None):
@@ -43,7 +44,8 @@ class ClaudeCode:
             code = reply.get("api_error_status")
             if wait is None or code in (401, 403):
                 raise ClaudeError(f"Claude Code failed{f' with API error {code}' if isinstance(code, int) else ''}")
-            time.sleep(wait)
+            if self.wait(wait):
+                raise ClaudeError("Stopped.")
         self.usage["calls"] += 1
         for field, count in reply["usage"].items():
             if field == "output_tokens":

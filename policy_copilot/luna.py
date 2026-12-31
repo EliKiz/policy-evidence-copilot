@@ -67,13 +67,14 @@ def final_message(output):
         events = [json.loads(line) for line in output.splitlines() if line.strip()]
         for event in events:
             kind = event["type"]
-            if kind in ("thread.started", "turn.started", "turn.completed"):
+            # Codex reports each reconnect as an error and goes on. A turn that really fails has no "turn.completed".
+            if kind in ("thread.started", "turn.started", "turn.completed", "error"):
                 continue
             item = event["item"]
             if kind not in ("item.started", "item.updated", "item.completed") or item["type"] not in (
                 "reasoning", "agent_message"
             ):
-                raise LunaError("Unexpected Codex event.")
+                raise LunaError("Unexpected Codex event. Update the Codex CLI if the model is new.")
             if kind == "item.completed" and item["type"] == "agent_message":
                 messages.append(item["text"])
         if events[-1]["type"] == "turn.completed" and len(messages) == 1 and isinstance(messages[0], str):

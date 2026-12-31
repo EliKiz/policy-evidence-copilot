@@ -30,21 +30,29 @@ python3 -m evaluation.compare gpt-7-luna
 1. Both models answer the public development questions three times. If the new model gives a
    false answer or clearly fewer complete answers, it stops here.
 2. GPT-6.3 Astra and Claude Opus 5.6 write a new exam of 100 questions, half each. Each checks
-   the labels of the other, and disputed questions are dropped. Nobody has worked on these
-   questions, so the exam does not wear out.
+   the labels of the other, and disputed questions are dropped. A new exam each time means that
+   nobody can tune the system on it. If one of them is compared itself, another model of the
+   same vendor writes in its place.
 3. Both models take the exam three times. The totals are also shown for each author, because a
    model may find questions from its own vendor easier.
 
-The rule is fixed before the results are known. The model changes only if it gives no false
-answer in any run and leads by at least five complete answers on average, or if the current
-model gives false answers. Then change `CURRENT` in `evaluation/compare.py`. Totals from two
-different exams cannot be compared.
+The rule is fixed before the results are known. The new model must give no false answer in any
+run. It then replaces the current one in two cases:
 
-It runs on the maintainer's computer with Docker, the Codex CLI signed in with ChatGPT and a token
-from `claude setup-token`. It uses the limits of both subscriptions. The exam is saved in
-`~/exam` with the totals. If the last step fails, continue with
-`--exam ~/exam/exam-DATE.json`. Turn off model training with both vendors first, see below.
-Read some of the questions afterwards: two models can share a mistake.
+- It gives at least five complete answers more on average. Smaller leads are often chance.
+- The current model gives the same false answer in two runs, and the new one is not behind on
+  complete answers.
+
+Then change `CURRENT` in `evaluation/compare.py`. Totals from two different exams cannot be
+compared. "Unreadable" counts answers in a wrong format. The product refuses in that case.
+
+It runs on the maintainer's computer with Python 3.11 or later, Docker, the Codex CLI signed in
+with ChatGPT and a token from `claude setup-token`. It uses the limits of both subscriptions.
+The exam and the totals are saved in `~/exam`, which only your user can open. After a failure or
+Ctrl-C start the command again: confirmed exam questions are kept. If the exam is already
+complete, add `--exam ~/exam/exam-DATE.json` to go straight to the last step. Turn off model
+training with both vendors first, see below. Read some of the questions afterwards: two models
+can share a mistake.
 
 The rest of this page describes an exam written and run by hand.
 

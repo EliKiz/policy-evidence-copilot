@@ -6,17 +6,19 @@
 2. Two authors from different vendors write a new exam, half each, and check each other's labels.
 3. Both models take the exam. The rule for a change is fixed below, before any result is known.
 
-Needs Docker for the search, the Codex CLI with ChatGPT sign-in and a Claude Code token.
+Needs Python 3.11 or later, Docker for the search, the Codex CLI with ChatGPT sign-in and a Claude Code token.
 The exam and the totals stay in ~/exam. Only totals are printed. See docs/exam.md.
 """
 
 import argparse
-from concurrent.futures import ThreadPoolExecutor
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import datetime
 import json
 import os
 from pathlib import Path
 import random
+import re
 import shutil
 from statistics import fmean
 import subprocess
@@ -28,18 +30,21 @@ from evaluation.answers import evaluate_answers
 from evaluation.claude import ClaudeCode, ClaudeError, SavedSearch
 from evaluation.coverage import audit
 from evaluation.exam import ExamFormatError, label_problems, normalize, parse_exam, public_questions, quotable
-from evaluation.luna import Luna, LunaError
 from evaluation.retrieval import load_dataset, original_ids
+from policy_copilot.luna import Luna, LunaError
 
 
 CURRENT = "gpt-6-luna"  # Change it when the comparison says so.
-AUTHORS = {"a": "gpt-6.3-astra", "c": "claude-opus-5-6"}  # The prefix of a question ID names its author.
+# The prefix of a question ID names its author. The second one writes when the first takes the exam itself.
+AUTHORS = {"a": ("gpt-6.3-astra", "gpt-6-sol"), "c": ("claude-opus-5-6", "claude-sonnet-5-6")}
 RUNS = 3
 HALF = 25  # Questions with an answer from each author, and as many without.
 BATCH = 10
 MAX_BATCHES = 12
 SCREEN_MARGIN = 3  # On the 73 development questions, run-to-run noise of the average.
 MIN_LEAD = 5  # On the 50 exam questions with an answer.
+
+STOP = threading.Event()  # Set after a failure or Ctrl-C: no thread starts another call.
 
 ROOT = Path(__file__).resolve().parents[1]
 CODEX = "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS"
@@ -79,14 +84,31 @@ class CompareError(RuntimeError):
     """A message that is safe to print."""
 
 
+class Patient:
+    """Ask a GPT model again after a failure. Claude Code does this itself."""
+
+    def __init__(self, model):
+        self.model, self.name = model, model.name
+
+    def complete(self, instruction, data, limit):
+        for seconds in (10, 60, None):
+            try:
+                return self.model.complete(instruction, data, limit)
+            except LunaError:
+                if seconds is None or STOP.wait(seconds):
+                    raise
+
+
 def client(name, effort="low", timeout=180):
     if name.startswith("claude-"):
         program = shutil.which("claude") or str(Path.home() / ".local/bin/claude")
         if not Path(program).is_file():
             raise CompareError("Install Claude Code.")
-        return ClaudeCode(program, name, effort, timeout)
+        model = ClaudeCode(program, name, effort, timeout)
+        model.wait = STOP.wait
+        return model
     if name.startswith("gpt-"):
-        return Luna(name, effort, timeout)
+        return Patient(Luna(name, effort, timeout))
     raise CompareError("Name a Claude or a GPT model, such as claude-haiku-5-5 or gpt-6-luna.")
 
 
@@ -107,43 +129,61 @@ def read_token():
 def compose(*args, exam=os.devnull):
     # The search container has the pip packages, so it never gets the token.
     env = {key: value for key, value in os.environ.items() if key != "CLAUDE_CODE_OAUTH_TOKEN"}
-    done = subprocess.run(["docker", "compose", "--profile", "exam", *args], cwd=ROOT, stdout=subprocess.PIPE,
-                          env={**env, "POLICY_EXAM_FILE": str(exam)})
+    try:
+        done = subprocess.run(["docker", "compose", "--profile", "exam", *args], cwd=ROOT, stdout=subprocess.PIPE,
+                              env={**env, "POLICY_EXAM_FILE": str(exam)})
+    except FileNotFoundError:
+        raise CompareError("Install and start Docker.") from None
     if done.returncode:
         raise CompareError("The search failed. Is Docker running?")
     return done.stdout
 
 
+def together(jobs):
+    """Run {key: function} at the same time and return {key: result}. The first failure stops the rest."""
+    def run(function):
+        try:
+            return function()
+        except BaseException:
+            STOP.set()
+            raise
+
+    with ThreadPoolExecutor(len(jobs)) as pool:
+        running = {key: pool.submit(run, function) for key, function in jobs.items()}
+        try:
+            wait(running.values())
+        except KeyboardInterrupt:
+            STOP.set()
+            print("\nStopping after the calls in progress.", file=sys.stderr)
+            raise
+    errors = [job.exception() for job in running.values() if job.exception()]
+    if errors:
+        # Name the real failure, not the runs that it stopped.
+        raise next((error for error in errors if str(error) != "Stopped."), errors[0])
+    return {key: job.result() for key, job in running.items()}
+
+
 def ask(names, dataset, found):
     """Ask every model all questions RUNS times, all runs at once. Return {name: [report]}."""
     corpus, labels = dataset[:2]
-    total, done, stop = len(names) * RUNS * len(labels["queries"]), [], threading.Event()
+    total, done = len(names) * RUNS * len(labels["queries"]), []
 
     def queries():
         for query in labels["queries"]:
-            if stop.is_set():
-                raise CompareError("Stopped because another run failed.")
+            if STOP.is_set():
+                raise CompareError("Stopped.")
             yield query
             done.append(1)
             print(f"\r{len(done)} of {total}", end="", file=sys.stderr, flush=True)
 
     def run(name):
-        try:
-            qa = SavedSearch(corpus["passages"], found, client(name))
-            report = evaluate_answers({**labels, "queries": queries()}, qa, original_ids(corpus))
-        except BaseException:
-            stop.set()
-            raise
+        qa = SavedSearch(corpus["passages"], found, client(name))
+        report = evaluate_answers({**labels, "queries": queries()}, qa, original_ids(corpus))
         return {**report, "model": {"name": name}}
 
-    with ThreadPoolExecutor(len(names) * RUNS) as pool:
-        jobs = {name: [pool.submit(run, name) for _ in range(RUNS)] for name in names}
+    reports = together({(name, number): lambda name=name: run(name) for name in names for number in range(RUNS)})
     print(file=sys.stderr)
-    # Report the first real failure, not the runs that it stopped.
-    errors = [job.exception() for runs in jobs.values() for job in runs if job.exception()]
-    if errors:
-        raise next((error for error in errors if not isinstance(error, CompareError)), errors[0])
-    return {name: [job.result() for job in runs] for name, runs in jobs.items()}
+    return {name: [reports[name, number] for number in range(RUNS)] for name in names}
 
 
 def count(reports, dataset=None, author=""):
@@ -158,7 +198,9 @@ def count(reports, dataset=None, author=""):
             "answerable": sum(bool(row["relevant_ids"]) for row in rows),
             "refused": sum(bool(row["relevant_ids"]) and row["status"] != "answered" for row in rows),
             "false": sum(not row["relevant_ids"] and row["status"] == "answered" for row in rows),
+            "false_ids": [row["id"] for row in rows if not row["relevant_ids"] and row["status"] == "answered"],
             "unanswerable": sum(not row["relevant_ids"] for row in rows),
+            "unreadable": sum(row["status"] == "unverified" for row in rows),
         })
     return runs
 
@@ -171,14 +213,20 @@ def show(name, runs):
     def each(field):
         return ", ".join(str(run[field]) for run in runs)
     print(f"{name}: complete {each('complete')} of {runs[0]['answerable']}, "
-          f"false {each('false')} of {runs[0]['unanswerable']}, refused although answerable {each('refused')}")
+          f"false {each('false')} of {runs[0]['unanswerable']}, refused although answerable {each('refused')}, "
+          f"unreadable {each('unreadable')}")
+
+
+def lead(new, current):
+    """Complete answers more than the current model, over all runs. Whole numbers, so the limits are exact."""
+    return sum(run["complete"] for run in new) - sum(run["complete"] for run in current)
 
 
 def screen(new, current):
     """Return why the new model is not worth an exam, or None."""
     if any(run["false"] for run in new):
         return "it gave false answers"
-    if average(new, "complete") < average(current, "complete") - SCREEN_MARGIN:
+    if lead(new, current) < -SCREEN_MARGIN * len(new):
         return f"it gave over {SCREEN_MARGIN} complete answers fewer on average"
     return None
 
@@ -187,78 +235,123 @@ def verdict(new, current):
     """Return whether to change the model, and why."""
     if any(run["false"] for run in new):
         return False, "the new model gave false answers"
-    if any(run["false"] for run in current):
-        return True, "the current model gave false answers and the new one none"
-    lead = average(new, "complete") - average(current, "complete")
-    return lead >= MIN_LEAD, f"the new model gave {lead:+.1f} complete answers on average, a change needs +{MIN_LEAD}"
+    ahead = lead(new, current)
+    # One false answer can be chance or a wrong label. The same one twice is a weakness.
+    repeated = [key for key, runs in Counter(key for run in current for key in run["false_ids"]).items() if runs > 1]
+    if repeated and ahead >= 0:
+        return True, "the current model repeated a false answer, and the new one is not behind"
+    return (ahead >= MIN_LEAD * len(new),
+            f"the new model gave {ahead / len(new):+.1f} complete answers on average, a change needs +{MIN_LEAD}")
 
 
 def parsed(text, kind):
-    try:
-        value = json.loads(text)
-    except ValueError:
-        return kind()
-    return value if isinstance(value, kind) else kind()
+    """Read JSON of this kind, also with a sentence around it. Return None if there is none."""
+    opening, closing = ("{", "}") if kind is dict else ("[", "]")
+    for candidate in (text, text[text.find(opening):text.rfind(closing) + 1]):
+        try:
+            value = json.loads(candidate)
+        except ValueError:
+            continue
+        if isinstance(value, kind):
+            return value
+    return None
 
 
-def write_half(author, checker, corpus, seen, topics):
-    """Return HALF questions with an answer and HALF without, all confirmed by the checker."""
+def write_half(author, checker, corpus, public, seen, topics, kept, save):
+    """Fill kept with HALF questions with an answer and HALF without, all confirmed by the checker."""
     texts, known = quotable(corpus), {passage["id"] for passage in corpus["passages"]}
     rules = [{"id": passage["id"], "text": passage["text"]} for passage in corpus["passages"] if passage["id"] in texts]
-    kept = {True: [], False: []}
-    for number in range(MAX_BATCHES):
-        need = {kind: HALF - len(cases) for kind, cases in kept.items()}
+    unreadable = 0
+    for number in range(MAX_BATCHES + 1):
+        need = {kind: HALF - sum(bool(case["required"]) == kind for case in kept) for kind in (True, False)}
+        print(f"{author.name}: {len(kept)} of {2 * HALF} questions confirmed", file=sys.stderr)
         if not any(need.values()):
-            return kept[True] + kept[False]
+            return kept
+        if number == MAX_BATCHES:
+            raise CompareError(f"{author.name} and {checker.name} did not agree on enough questions.")
+        if unreadable == 3:
+            raise CompareError(f"{author.name} or {checker.name} did not return the JSON it was asked for.")
+        if STOP.is_set():
+            raise CompareError("Stopped.")
         with_answer = min(need[True], max(BATCH // 2, BATCH - need[False]))
         reply = parsed(author.complete(WRITE, {
             "rules": rules, "questions_with_answer": with_answer,
             "questions_without_answer": min(need[False], BATCH - with_answer),
             "topics": [topics[(number * BATCH + i) % len(topics)] for i in range(BATCH)],
-            "earlier_questions": [case["question"] for cases in kept.values() for case in cases],
-        }, None), dict).get("questions")
-        cases = [case for case in reply if isinstance(case, dict) and isinstance(case.get("question"), str)
+            "earlier_questions": public + [case["question"] for case in kept],
+        }, None), dict)
+        cases = reply.get("questions") if reply else None
+        if not isinstance(cases, list):
+            unreadable += 1
+            continue
+        cases = [case for case in cases if isinstance(case, dict) and isinstance(case.get("question"), str)
                  and case["question"].strip() and isinstance(case.get("required"), dict)
-                 and not label_problems(case, texts, known, seen)] if isinstance(reply, list) else []
+                 and not label_problems(case, texts, known, seen)]
+        if not cases:
+            continue
+        if STOP.is_set():
+            raise CompareError("Stopped.")
         right = parsed(checker.complete(CHECK, {"rules": rules, "questions": [
             {"number": i, "question": case["question"], "required": case["required"]} for i, case in enumerate(cases, 1)
-        ]}, None), list) if cases else []
+        ]}, None), list)
+        if right is None:
+            unreadable += 1
+            continue
         for i, case in enumerate(cases, 1):
             kind = bool(case["required"])
-            if i in right and len(kept[kind]) < HALF and normalize(case["question"]) not in seen:
+            if i in right and need[kind] and normalize(case["question"]) not in seen:
                 seen.add(normalize(case["question"]))
-                kept[kind].append({"question": case["question"], "required": case["required"]})
-        print(f"{author.name}: {len(kept[True])} and {len(kept[False])} of {HALF} questions confirmed", file=sys.stderr)
-    if all(len(cases) == HALF for cases in kept.values()):
-        return kept[True] + kept[False]
-    raise CompareError(f"{author.name} and {checker.name} did not agree on enough questions.")
+                need[kind] -= 1
+                kept.append({"question": case["question"], "required": case["required"]})
+        save()
 
 
-def write_exam(folder):
+def authors_for(names):
+    """An author must not take its own exam, so its stand-in from the same vendor writes instead."""
+    return {prefix: next(author for author in pair if author not in names) for prefix, pair in AUTHORS.items()}
+
+
+def write_exam(folder, authors):
     corpus, development = load_dataset(split="development")
-    seen = public_questions(development, load_dataset(split="held-out")[1])
+    held_out = load_dataset(split="held-out")[1]
+    seen = public_questions(development, held_out)
+    public = [query["question"] for query in development["queries"] + held_out["queries"]]
     chance = random.SystemRandom()
     topics = list(quotable(corpus))
     chance.shuffle(topics)
-    authors = {prefix: client(name, "medium", 1200) for prefix, name in AUTHORS.items()}
-    with ThreadPoolExecutor(2) as pool:
-        # Different topics, so the halves do not repeat each other.
-        jobs = {prefix: pool.submit(write_half, authors[prefix], authors[other], corpus, seen, topics[start::2])
-                for start, (prefix, other) in enumerate((("a", "c"), ("c", "a")))}
-    questions = [{"id": f"{prefix}{number:02}", **case} for prefix, job in jobs.items()
-                 for number, case in enumerate(job.result(), 1)]
+    # Confirmed questions survive a failure. The next start goes on from them.
+    draft, lock = folder / "draft.json", threading.Lock()
+    halves = json.loads(draft.read_text(encoding="utf-8")) if draft.exists() else {}
+    halves = {prefix: halves.get(author, []) for prefix, author in authors.items()}
+    seen |= {normalize(case["question"]) for cases in halves.values() for case in cases}
+
+    def save():
+        with lock:
+            draft.write_text(json.dumps({authors[prefix]: cases for prefix, cases in halves.items()},
+                                        ensure_ascii=False), encoding="utf-8")
+
+    writers = {prefix: client(name, "medium", 1200) for prefix, name in authors.items()}
+    # Different topics, so the halves do not repeat each other.
+    together({prefix: lambda prefix=prefix, other=other, start=start: write_half(
+        writers[prefix], writers[other], corpus, public, seen, topics[start::2], halves[prefix], save)
+        for start, (prefix, other) in enumerate((("a", "c"), ("c", "a")))})
+    questions = [{"id": f"{prefix}{number:02}", **case} for prefix, cases in halves.items()
+                 for number, case in enumerate(cases, 1)]
     chance.shuffle(questions)
-    path = folder / f"exam-{datetime.now():%Y-%m-%d-%H%M}.json"
-    with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as file:
-        json.dump({"questions": questions}, file, indent=2, ensure_ascii=False)
+    path = folder / f"exam-{datetime.now():%Y-%m-%d-%H%M%S}.json"
+    path.write_text(json.dumps({"questions": questions}, indent=2, ensure_ascii=False), encoding="utf-8")
+    draft.unlink()
     return path
 
 
 def compare(new, current, exam, folder):
     names = [new, current]
-    for name in {*names, *(AUTHORS.values() if exam is None else ())}:
-        client(name)  # A missing program, token or sign-in stops here, before any limits are used.
+    authors = authors_for(names)
     compose("build", "exam")
+    print("Checking that every model answers.", file=sys.stderr)
+    everyone = dict.fromkeys([*names, *(authors.values() if exam is None else ())])
+    # A rejected token or a model without access stops here, not after the first step.
+    together({name: lambda name=name: client(name).complete("Return only YES.", {}, 6) for name in everyone})
     run = ("run", "--rm", "-T", "--no-deps")
     if exam is None:
         print("\n1. Development questions")
@@ -275,7 +368,7 @@ def compare(new, current, exam, folder):
             print(f"\nKeep {current}. No exam for {new}: {reason}.")
             return
         print("\n2. New exam")
-        exam = write_exam(folder)
+        exam = write_exam(folder, authors)
         print(f"Saved as {exam}")
     print("\n3. Exam")
     dataset = parse_exam(exam.read_bytes())
@@ -285,7 +378,7 @@ def compare(new, current, exam, folder):
     totals = {name: count(reports[name], dataset) for name in names}
     for name in names:
         show(name, totals[name])
-    for prefix, author in AUTHORS.items():
+    for prefix, author in authors.items():
         for name in names:
             half = count(reports[name], dataset, prefix)
             if half[0]["answerable"]:
@@ -305,17 +398,28 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.new == args.current:
         parser.error("Name a model that is not in use")
+    if sys.version_info < (3, 11):
+        parser.error("Use Python 3.11 or later")
+    if args.exam:
+        args.exam = args.exam.expanduser().resolve()
+        if not args.exam.is_file():
+            parser.error("The file in --exam does not exist")
     folder = Path.home() / "exam"
+    STOP.clear()
     os.environ["LANGFUSE_PUBLIC_KEY"] = ""  # Traces would keep the questions.
     os.environ["PATH"] += os.pathsep + CODEX  # The ChatGPT app brings its own Codex CLI.
     try:
-        folder.mkdir(mode=0o700, exist_ok=True)
+        # The folder is private. The files in it stay readable for the search container, which has another user.
+        folder.mkdir(exist_ok=True)
+        folder.chmod(0o700)
         if "CLAUDE_CODE_OAUTH_TOKEN" not in os.environ and sys.stdin.isatty():
             os.environ["CLAUDE_CODE_OAUTH_TOKEN"] = read_token()
         print("Close other coding agents on this computer until the end: they could read the exam.")
-        compare(args.new, args.current, args.exam and args.exam.expanduser().resolve(), folder)
+        compare(args.new, args.current, args.exam, folder)
     except (CompareError, ClaudeError, LunaError, ExamFormatError) as error:
         parser.exit(1, f"\n{error}\n")
+    except KeyboardInterrupt:
+        parser.exit(130, "\nStopped. Start again to go on: confirmed exam questions are kept.\n")
     except Exception as error:
         # Other messages could quote a question.
         parser.exit(1, f"\nThe comparison stopped: {type(error).__name__}\n")

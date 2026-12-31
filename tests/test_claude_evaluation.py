@@ -60,6 +60,21 @@ class ClaudeCodeTests(unittest.TestCase):
             ClaudeCode("claude", "m").complete("Rule", {}, 6)
         self.assertEqual(str(caught.exception), "Claude Code failed")
 
+    def test_another_model_effort_and_timeout_reach_the_program(self):
+        self.run_cli.side_effect = [reply("YES")]
+        ClaudeCode("claude", "claude-opus-5-6", "medium", 1200).complete("Write", {}, None)
+        command, options = self.run_cli.call_args.args[0], self.run_cli.call_args.kwargs
+        self.assertEqual([command[command.index(flag) + 1] for flag in ("--model", "--effort")],
+                         ["claude-opus-5-6", "medium"])
+        self.assertEqual(options["timeout"], 1200)
+
+    def test_a_caller_can_stop_the_attempts(self):
+        self.run_cli.side_effect = [reply("Limit", is_error=True)]
+        model = ClaudeCode("claude", "m")
+        model.wait = lambda seconds: True
+        with self.assertRaisesRegex(ClaudeError, "Stopped"):
+            model.complete("Rule", {}, 6)
+
     def test_unwraps_a_code_block_and_keeps_other_malformed_outputs(self):
         outputs = ["```json\n[1, 2]\n```", "[]", "no", "YES, because", "[1]\n\nThe first one."]
         self.run_cli.side_effect = [reply(text) for text in outputs]
