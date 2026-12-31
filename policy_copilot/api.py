@@ -1,4 +1,4 @@
-"""Serve one local policy corpus through a single CPU inference worker."""
+"""Serve one policy corpus and serialize answer requests on the local machine."""
 
 from contextlib import asynccontextmanager, nullcontext
 from datetime import datetime, timedelta, timezone
@@ -22,7 +22,8 @@ from starlette.datastructures import Headers, UploadFile
 
 from policy_copilot import tracing
 from policy_copilot.access import EVERYONE, ROLE
-from policy_copilot.model_answers import CORPUS, ContextLimitError, PolicyQA
+from policy_copilot.luna import Luna, LunaError
+from policy_copilot.model_answers import CORPUS, ContextLimitError, PolicyQA, SensitiveEvidenceError
 from policy_copilot.indexing import IndexJobs, redis_client
 from policy_copilot.personal_data import find_personal_data
 from policy_copilot.web_library import (
@@ -99,6 +100,9 @@ class LocalBoundary:
             return
         headers = Headers(scope=scope)
         host = headers.get("host", "")
+        if scope.get("state", {}).get("luna") and (scope.get("client") or (None,))[0] not in ("127.0.0.1", "::1"):
+            await JSONResponse({"detail": "Luna requires a local connection"}, status_code=403)(scope, receive, send)
+            return
         test_client = (host == "testserver" and (scope.get("client") or (None,))[0] == "testclient")
         if not LOCAL_HOST.fullmatch(host) and not test_client:
             await JSONResponse({"detail": "Untrusted host"}, status_code=403)(scope, receive, send)
@@ -221,6 +225,7 @@ class LibraryDescription(BaseModel):
     role: str | None = None
     role_access: bool = False
     job_id: str | None = None
+    answer_model: str | None = None
 
 
 @asynccontextmanager
@@ -230,13 +235,17 @@ async def lifespan(app: FastAPI):
     passages = json.loads(path.read_text(encoding="utf-8"))["passages"]
     if not passages:
         raise ValueError("The policy corpus must contain at least one passage")
-    qa = PolicyQA(passages)
+    provider = os.environ.get("POLICY_ANSWER_PROVIDER", "server")
+    if provider not in ("server", "luna"):
+        raise ValueError("POLICY_ANSWER_PROVIDER must be server or luna")
+    luna = provider == "luna"
+    qa = PolicyQA(passages, model=Luna()) if luna else PolicyQA(passages)
     # A mutable holder lets requests observe one complete replacement at a time.
     library = {"current": initial_library(qa, passages, path.resolve() == CORPUS.resolve())}
     url = os.environ.get("POLICY_REDIS_URL")
     jobs = IndexJobs(redis_client(url)) if url else None
     try:
-        yield {"qa": qa, "slot": Lock(), "library": library, "jobs": jobs,
+        yield {"qa": qa, "slot": Lock(), "library": library, "jobs": jobs, "luna": luna,
                "upload_slot": Lock() if jobs else None, "editor_key": key, "role_keys": roles, "rateable": {}}
     finally:
         if jobs is not None:
@@ -260,7 +269,10 @@ def acquire_slot(request):
         raise HTTPException(503, "Inference is busy", headers={"Retry-After": "5"})
 
 
-def refuse_personal_data(question):
+def check_question(request, question):
+    # A client written for the local model must opt in before sending evidence to OpenAI.
+    if getattr(request.state, "luna", False) and request.headers.get("X-Policy-Model") != Luna.name:
+        raise HTTPException(400, "To send questions and retrieved text to OpenAI, set X-Policy-Model to gpt-6-luna")
     found = find_personal_data(question)
     if found:
         raise HTTPException(422, f"Your question seems to contain {' and '.join(found)}. "
@@ -271,7 +283,26 @@ def refuse_personal_data(question):
 async def health(request: Request):
     if not hasattr(request.state, "qa"):
         raise HTTPException(503, "Model unavailable")
-    return {"status": "ready"}
+    return {"status": "ready", **model_info(request)}
+
+
+def model_info(request):
+    return {"answer_model": Luna.name} if request.state.luna else {}
+
+
+def checked_answer(qa, question, role, **options):
+    try:
+        return qa.answer(question, role=role, **options)
+    except SensitiveEvidenceError:
+        raise HTTPException(422, "Possible personal data in retrieved documents. Use synthetic data.") from None
+    except LunaError as error:
+        log_failure(logger, "Unable to answer a question", error)
+        raise HTTPException(503, "GPT-6 Luna unavailable. Check Codex sign-in and usage limits.") from None
+    except ContextLimitError as error:
+        raise HTTPException(422, "Question and evidence exceed the model context") from error
+    except Exception as error:
+        log_failure(logger, "Unable to answer a question", error)
+        raise HTTPException(500, "Unable to answer the question") from error
 
 
 @app.post("/v1/answers", response_model=Answer, response_model_exclude_none=True,
@@ -279,15 +310,10 @@ async def health(request: Request):
 def answer(payload: Question, request: Request):
     """Ask a question about the corpus loaded at startup."""
     role = caller_role(request)
-    refuse_personal_data(payload.question)
+    check_question(request, payload.question)
     acquire_slot(request)
     try:
-        return request.state.qa.answer(payload.question, role=role)
-    except ContextLimitError as error:
-        raise HTTPException(422, "Question and evidence exceed the model context") from error
-    except Exception as error:
-        log_failure(logger, "Unable to answer a question", error)
-        raise HTTPException(500, "Unable to answer the question") from error
+        return checked_answer(request.state.qa, payload.question, role)
     finally:
         request.state.slot.release()
 
@@ -298,7 +324,7 @@ def get_library(request: Request):
     jobs = request.state.jobs
     library = (jobs.describe(request.state.library, role) if jobs
                else request.state.library["current"].describe(role))
-    return {**library, "uploads": request.state.editor_key is not None,
+    return {**library, **model_info(request), "uploads": request.state.editor_key is not None,
             "role": role, "role_access": bool(request.state.role_keys)}
 
 
@@ -354,7 +380,7 @@ async def replace_library(request: Request):
             log_failure(logger, "Unable to index an upload", error)
             raise HTTPException(500, "Unable to index the supplied documents") from error
         request.state.library["current"] = candidate
-        return {**candidate.describe(), "uploads": True, "role_access": bool(request.state.role_keys)}
+        return {**candidate.describe(), **model_info(request), "uploads": True, "role_access": bool(request.state.role_keys)}
     finally:
         if jobs is None:
             request.state.slot.release()
@@ -363,19 +389,13 @@ async def replace_library(request: Request):
 @app.post("/api/ask", response_model=WebAnswer, response_model_exclude_none=True)
 def web_ask(payload: WebQuestion, request: Request):
     role = caller_role(request)
-    refuse_personal_data(payload.question)
+    check_question(request, payload.question)
     acquire_slot(request)
     try:
         library = request.state.library["current"]
         if payload.revision != library.revision:
             raise HTTPException(409, "Library changed. Refresh and try again.")
-        try:
-            result = library.qa.answer(payload.question, role=role, include_evidence=True)
-        except ContextLimitError as error:
-            raise HTTPException(422, "Question and evidence exceed the model context") from error
-        except Exception as error:
-            log_failure(logger, "Unable to answer a question", error)
-            raise HTTPException(500, "Unable to answer the question") from error
+        result = checked_answer(library.qa, payload.question, role, include_evidence=True)
         # A worker can publish a replacement while inference is running.
         # Serialize the final revision check and registration with publication.
         jobs = getattr(request.state, "jobs", None)
