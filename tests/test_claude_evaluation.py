@@ -25,7 +25,7 @@ def reply(text, **fields):
 class ClaudeCodeTests(unittest.TestCase):
     def setUp(self):
         for patcher in (patch.dict("os.environ", CLAUDE_CODE_OAUTH_TOKEN=TOKEN, OTHER_SECRET="hidden"),
-                        patch("evaluation.claude.time.sleep"), patch("evaluation.claude.subprocess.run")):
+                        patch("evaluation.claude.time.sleep", return_value=None), patch("evaluation.claude.subprocess.run")):
             self.run_cli = patcher.start()
             self.addCleanup(patcher.stop)
 
