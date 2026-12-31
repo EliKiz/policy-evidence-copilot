@@ -12,6 +12,7 @@ import sys
 from evaluation.answers import correct_refusal, evaluate_answers
 from evaluation.claude import ClaudeCode, ClaudeError, SavedSearch
 from evaluation.coverage import audit, sentences
+from evaluation.luna import Luna, LunaError
 from evaluation.metrics import ranking_metrics
 from evaluation.retrieval import has_nonempty_strings, load_dataset, original_ids
 from policy_copilot.dense_retrieval import DenseRetriever, MiniLMEncoder
@@ -139,14 +140,17 @@ def main(argv=None):
     parser.add_argument("exam", type=Path)
     parser.add_argument("--check", action="store_true", help="only check the file, without a model")
     parser.add_argument("--failed", action="store_true", help="also print the IDs of failed questions")
-    parser.add_argument("--search", action="store_true", help="only search, and print the passage IDs for --claude")
-    parser.add_argument("--claude", metavar="PROGRAM",
-                        help="ask Claude through this Claude Code command, with the output of --search as input")
-    parser.add_argument("--model", default="claude-haiku-5-5", help="model for --claude")
+    parser.add_argument("--search", action="store_true", help="only search, and print passage IDs for --claude or --luna")
+    provider = parser.add_mutually_exclusive_group()
+    provider.add_argument("--claude", metavar="PROGRAM", help="ask Claude Code using --search results on stdin")
+    provider.add_argument("--luna", action="store_true", help="ask GPT-6 Luna using --search results on stdin")
+    parser.add_argument("--model", help="model for --claude (default claude-haiku-5-5)")
     parser.add_argument("--runs", type=int, default=1, help="repeat the exam: answers can vary")
     args = parser.parse_args(argv)
     if args.runs < 1:
         parser.error("--runs needs at least 1")
+    if args.model and not args.claude:
+        parser.error("--model requires --claude")
     # Traces would store the hidden questions where a coding agent can read them.
     os.environ.pop("LANGFUSE_PUBLIC_KEY", None)
     try:
@@ -162,19 +166,20 @@ def main(argv=None):
         print(summary)
         if args.check:
             return
-        if args.claude:
+        if args.claude or args.luna:
             saved = json.loads(sys.stdin.read() or "{}")
             if saved.get("exam") != digest:
                 raise ExamFormatError("The search results are missing or belong to another exam file")
-            claude = ClaudeCode(args.claude, args.model)
+            model_name = Luna.name if args.luna else (args.model or "claude-haiku-5-5")
+            model = Luna() if args.luna else ClaudeCode(args.claude, model_name)
             qa = SavedSearch(corpus["passages"], {query["question"]: saved["found"][query["id"]]
-                                                  for query in labels["queries"]}, claude)
+                                                  for query in labels["queries"]}, model)
         else:
             qa = PolicyQA(corpus["passages"])
         for number in range(1, args.runs + 1):
             report = evaluate_answers({**labels, "queries": progress(labels["queries"])}, qa, original_ids(corpus))
-            if args.claude:
-                report["model"] = {"name": args.model}
+            if args.claude or args.luna:
+                report["model"] = {"name": model_name}
             totals, failed = grade(report, dataset)
             if args.runs > 1:
                 print(f"\nRun {number} of {args.runs}")
@@ -182,7 +187,7 @@ def main(argv=None):
                 print(f"{name}: {value}")
             if args.failed:
                 print("Failed:", ", ".join(failed) or "none")
-    except (ExamFormatError, ClaudeError) as error:
+    except (ExamFormatError, ClaudeError, LunaError) as error:
         parser.exit(1, f"{error}\n")
     except Exception as error:
         # Other messages could quote a question.
