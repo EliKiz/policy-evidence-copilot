@@ -111,12 +111,21 @@ rank is 1/3. Copies of a relevant passage earn recall credit only once.
 To see which questions changed, run the comparison with `--rerank` and read
 `dense_reranked.evidence_changes_at_5`. Each entry lists the relevant passage
 IDs that entered or left the top five for one question. Copies count as their
-originals. A swap appears even when recall stays flat. Reordering the same
-evidence can change MRR without producing an entry.
+originals. A swap appears even when recall stays flat.
+
+To explain a change in MRR, read `dense_reranked.first_hit_rank_changes_at_5`.
+Each entry gives the question ID and the rank of the first relevant result
+`before` and `after` reranking. Ranks start at 1. A `null` means no relevant
+result made the top five. The list omits unchanged ranks and questions
+without relevance labels.
+
+On the held-out set, the same evidence stayed in the top five. Two questions
+account for the entire MRR drop from 0.969 to 0.911. The first relevant result
+fell from rank 2 to 3 for h07 and from rank 1 to 4 for h11.
 
 On the development set, reranking brought missing evidence into the top five
-for q04, q05, q10, q45, q46 and q72 without dropping any labeled evidence. On the
-held-out set, the evidence stayed the same and MRR fell from 0.969 to 0.911.
+for q04, q05, q10, q45, q46 and q72 without dropping any labeled evidence.
+For q72, recall improved even though the first hit fell from rank 2 to 3.
 
 ```sh
 python -m evaluation.retrieval --retriever compare --rerank --split held-out

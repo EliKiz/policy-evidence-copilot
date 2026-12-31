@@ -6,7 +6,10 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from evaluation.retrieval import MAX_MISSED, build_report, check_development, evaluate, evidence_changes, load_dataset, main
+from evaluation.retrieval import (
+    MAX_MISSED, build_report, check_development, evaluate, evidence_changes,
+    first_hit_rank_changes, load_dataset, main,
+)
 
 
 class StubEncoder:
@@ -87,6 +90,38 @@ class RetrievalBenchmarkTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "matching query IDs"):
             evidence_changes(corpus, before, reversed(after))
 
+    def test_first_hit_changes_explain_reordering_and_top_five_misses(self):
+        corpus = {"version": "v1", "passages": [{"id": key} for key in "abcde"] + [
+            {"id": "x", "duplicate_of": "a"}, {"id": "y", "duplicate_of": "b"},
+        ]}
+        cases = [
+            # Both copies of the distractor occupy a rank. A copy of b counts as a hit.
+            ("down", ["b"], "baxcdey", "axycdeb"),
+            ("up", ["b"], "acdyexb", "bacyedx"),
+            ("enter", ["b"], "axcdeby", "axcdbye"),
+            ("leave", ["b"], "abxcdye", "axcdeyb"),
+            ("swap", ["b"], "baycdex", "yabcdex"),
+            ("miss", ["b"], "axcdeby", "edcxaby"),
+            ("unknown", [], "abxcdey", "baxcdey"),
+        ]
+        labels = {"split": "development", "queries": [
+            {"id": key, "question": key, "relevant_ids": ids} for key, ids, _, _ in cases
+        ]}
+        dense = [list(before) for _, _, before, _ in cases]
+        reranked = [list(after) for _, _, _, after in cases]
+        before = build_report(corpus, labels, "dense", dense, dense)["queries"]
+        after = build_report(corpus, labels, "dense_reranked", dense, reranked)["queries"]
+        self.assertEqual(first_hit_rank_changes(before, after), [
+            {"id": "down", "before": 1, "after": 3},
+            {"id": "up", "before": 4, "after": 1},
+            {"id": "enter", "before": None, "after": 5},
+            {"id": "leave", "before": 2, "after": None},
+        ])
+        with self.assertRaises(ValueError):
+            first_hit_rank_changes(before, after[:-1])
+        with self.assertRaisesRegex(ValueError, "matching relevance labels"):
+            first_hit_rank_changes(before, [dict(after[0], relevant_ids=["a"]), *after[1:]])
+
     def test_rerank_cli_scores_exactly_the_original_dense_candidates(self):
         corpus, _ = load_dataset()
         texts = {passage["id"]: passage["text"] for passage in corpus["passages"]}
@@ -110,6 +145,7 @@ class RetrievalBenchmarkTests(unittest.TestCase):
         self.assertEqual(set(comparison), {"lexical", "dense", "dense_reranked"})
         dense, reranked = comparison["dense"], comparison["dense_reranked"]
         self.assertIn("evidence_changes_at_5", reranked)
+        self.assertTrue(reranked["first_hit_rank_changes_at_5"])
         self.assertEqual(dense["ranking"]["candidate_recall_at_20"], reranked["ranking"]["candidate_recall_at_20"])
         self.assertGreaterEqual(reranked["mean_query_latency_ms"], dense["mean_query_latency_ms"])
         for before, after, call in zip(dense["queries"], reranked["queries"], score.call_args_list, strict=True):

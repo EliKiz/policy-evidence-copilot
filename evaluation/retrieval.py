@@ -114,17 +114,44 @@ def evaluate_methods(directory, methods, *, cache_path=None, rerank=False, split
             reranked_report["evidence_changes_at_5"] = evidence_changes(
                 corpus, report["queries"], reranked_report["queries"]
             )
+            reranked_report["first_hit_rank_changes_at_5"] = first_hit_rank_changes(
+                report["queries"], reranked_report["queries"]
+            )
             reports["dense_reranked"] = reranked_report
     return reports
+
+
+def paired_answerable_rows(dense_rows, reranked_rows):
+    """Match the queries that contribute to retrieval metrics."""
+    for before, after in zip(dense_rows, reranked_rows, strict=True):
+        if before["id"] != after["id"]:
+            raise ValueError("Expected matching query IDs")
+        if set(before["relevant_ids"]) != set(after["relevant_ids"]):
+            raise ValueError("Expected matching relevance labels")
+        if before["relevant_ids"]:
+            yield before, after
+
+
+def first_hit_rank_changes(dense_rows, reranked_rows):
+    """Show which questions changed MRR@5, including hits entering or leaving the top five."""
+    def rank(row):
+        # The scorer returns exactly zero or 1/r for a physical rank r in 1..5.
+        score = row["reciprocal_rank_at_5"]
+        return round(1 / score) if score else None
+
+    changes = []
+    for before, after in paired_answerable_rows(dense_rows, reranked_rows):
+        old, new = rank(before), rank(after)
+        if old != new:
+            changes.append({"id": before["id"], "before": old, "after": new})
+    return changes
 
 
 def evidence_changes(corpus, dense_rows, reranked_rows):
     """Compare relevant originals in the same queries before and after reranking."""
     originals = original_ids(corpus)
     changes = []
-    for before, after in zip(dense_rows, reranked_rows, strict=True):
-        if before["id"] != after["id"]:
-            raise ValueError("Expected matching query IDs")
+    for before, after in paired_answerable_rows(dense_rows, reranked_rows):
         relevant = set(before["relevant_ids"])
         dense = relevant.intersection(originals[key] for key in before["top_five"])
         reranked = relevant.intersection(originals[key] for key in after["top_five"])
