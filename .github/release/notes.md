@@ -18,16 +18,16 @@ Open [the local workspace](http://127.0.0.1:8000) after the first model download
 ### What ships
 
 - **Exact quotes or a refusal.** MiniLM finds 20 passages, a cross-encoder keeps the best five and Qwen3.5-4B selects sentences. A second call checks whether they answer the question. The app then copies the text word for word.
-- **GPT-6 Luna instead of Qwen, optional.** `bash start_luna.sh` runs the same app for one person through a ChatGPT sign-in, without an API key. OpenAI then receives the question and the matching excerpts, so use synthetic data only. [Set it up](https://github.com/EliKiz/policy-evidence-copilot/blob/f608a71fe2043476b1730f8667da60c5ae4b0dcc/docs/usage.md#personal-workspace-with-gpt-6-luna).
+- **GPT-6 Luna instead of Qwen, optional.** `bash start_luna.sh` runs the same app for one person through a ChatGPT sign-in, without an API key. OpenAI then receives the question, the matching excerpts and sometimes their source names, so use synthetic data only. [Set it up](https://github.com/EliKiz/policy-evidence-copilot/blob/f608a71fe2043476b1730f8667da60c5ae4b0dcc/docs/usage.md#personal-workspace-with-gpt-6-luna).
 - **Documents for one role.** Search leaves out rules that the reader may not see, before the model gets any text. A reader enters a role key to see them.
 - **Outdated rules stay out.** Rules past their end date are skipped.
-- **Your own documents.** An editor can upload PDF, Markdown and text files. A Redis worker indexes them while the old library keeps answering, and scanned pages that need OCR are listed. Everyone can read an uploaded file: roles and end dates apply only to the library loaded at startup.
+- **Your own documents.** An editor can upload PDF, Markdown and text files. With Docker Compose, a Redis worker indexes them while the old library keeps answering. Scanned pages that need OCR are listed. Everyone can read an uploaded file: roles and end dates apply only to the library loaded at startup.
 - **Personal data check.** Questions with recognized personal data, such as a card number or an email address, are blocked before the search. The check misses some, so it is a safety net and not a guarantee.
 - **Traces and ratings, optional.** A self-hosted Langfuse shows every step of an answer. Readers can rate answers with fixed reasons.
 - **Quality gates.** Required checks block a pull request that makes search or answers worse than fixed limits. Questions kept outside the repository serve as a closed exam. Its results are not published.
-- **One command to judge a new model.** `python3 -m evaluation.compare` tests a new Claude or GPT model against the current one. Two models from different vendors write a fresh exam and check each other's labels, and a rule fixed in advance decides. [How it works](https://github.com/EliKiz/policy-evidence-copilot/blob/f608a71fe2043476b1730f8667da60c5ae4b0dcc/docs/exam.md#compare-a-new-model).
+- **One command to judge a new model.** `python3 -m evaluation.compare` tests a new Claude or GPT model against the current one, by default GPT-6 Luna. If it does well on the development questions, two models from different vendors write a fresh exam and check each other's labels, and a rule fixed in advance decides. [How it works](https://github.com/EliKiz/policy-evidence-copilot/blob/f608a71fe2043476b1730f8667da60c5ae4b0dcc/docs/exam.md#compare-a-new-model).
 
-The fixes since the first complete version are listed in pull requests [#77 to #106](https://github.com/EliKiz/policy-evidence-copilot/pulls?q=is%3Apr+is%3Amerged).
+The changes since the first complete version are listed in pull requests [#77 to #106](https://github.com/EliKiz/policy-evidence-copilot/pulls?q=is%3Apr+is%3Amerged).
 
 ### Retrieval on the same questions
 
