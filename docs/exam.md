@@ -50,9 +50,9 @@ compared. "Unreadable" counts answers in a wrong format. The product refuses in 
 It runs on the maintainer's computer with Python 3.11 or later, Docker, the Codex CLI signed in
 with ChatGPT and a token from `claude setup-token`. It uses the limits of both subscriptions.
 The exam and the totals are saved in `~/exam`, which only your user can open. After a failure or
-Ctrl-C start the command again. It repeats step 1, but confirmed exam questions are kept. If the
-exam is already complete, add the `--exam` option that the command prints to go straight to
-step 3. A model cannot take an exam that it helped to write.
+Ctrl-C start the command again. It repeats step 1, but confirmed exam questions are kept if the
+same two models write the exam. If the exam is already complete, add the `--exam` option that the
+command prints to go straight to step 3. A model cannot take an exam that it helped to write.
 
 Turn off model training with both vendors first, see below. Read some of the questions
 afterwards: two models can share a mistake.

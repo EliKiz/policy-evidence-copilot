@@ -34,8 +34,8 @@ class Author:
             return "YES"
         self.requests.append((instruction, data))
         if instruction == compare.CHECK:
-            return json.dumps([case["number"] for case in data["questions"]
-                               if not any(word in case["question"] for word in self.reject)])
+            return json.dumps({"right": [case["number"] for case in data["questions"]
+                                         if not any(word in case["question"] for word in self.reject)]})
         topics = iter(data["topics"])
         cases = []
         for kind in (["yes"] * data["questions_with_answer"] + ["no"] * data["questions_without_answer"]):
@@ -101,11 +101,9 @@ class RuleTests(unittest.TestCase):
             compare.Patient(Model()).complete("", {}, 6)
 
     def test_reads_json_with_a_sentence_around_it(self):
-        self.assertEqual(compare.parsed("Question 2 is doubtful.\n[1, 3]", list), [1, 3])
-        self.assertEqual(compare.parsed("Question [2] is doubtful.\n[1, 3]", list), [1, 3])
-        self.assertEqual(compare.parsed('Here: {"questions": []} Done.', dict), {"questions": []})
-        for text in ("Sorry", "{}"):
-            self.assertIsNone(compare.parsed(text, list))
+        self.assertEqual(compare.parsed('Question [2] is doubtful.\n{"right": [1, 3]} Done.', "right"), [1, 3])
+        for text in ("Sorry", "[2]", "[1, 3] I rejected [2].", '{"wrong": [2]}', '{"right": [1]} {"wrong": [2]}', '{"right": 1}'):
+            self.assertIsNone(compare.parsed(text, "right"), text)
 
 
 class ExamWritingTests(unittest.TestCase):
@@ -172,7 +170,8 @@ class ExamWritingTests(unittest.TestCase):
             folder = Path(folder)
             with self.assertRaisesRegex(LunaError, "Limit"):
                 compare.write_exam(folder, compare.authors_for([]))
-            kept = json.loads((folder / "draft.json").read_text())["claude-opus-5-6"]
+            draft = (folder / "draft.json").read_text()
+            kept = json.loads(draft)["halves"]["c"]
             self.assertTrue(0 < len(kept) < 50)
             compare.STOP.clear()
             del broken.complete, first.complete
@@ -180,6 +179,12 @@ class ExamWritingTests(unittest.TestCase):
             questions = {case["question"] for case in json.loads(path.read_text())["questions"]}
             self.assertTrue({case["question"] for case in kept} <= questions)
             self.assertFalse((folder / "draft.json").exists())
+            # Opus has written and checked questions of the draft, so it cannot be compared on them.
+            (folder / "draft.json").write_text(draft)
+            first.name = "Sonnet"
+            path = compare.write_exam(folder, compare.authors_for(["claude-opus-5-6"]))
+            questions = {case["question"] for case in json.loads(path.read_text())["questions"]}
+            self.assertFalse({case["question"] for case in kept} & questions)
 
 
 class ComparisonTests(unittest.TestCase):

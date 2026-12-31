@@ -78,7 +78,8 @@ Compare every question with all rules and try to prove the label wrong. A label 
 - another rule answers the question as well;
 - the list is empty although a rule answers the question, even with "no" or "not decided yet";
 - the question can reasonably be read in two ways that lead to different labels.
-Return only a JSON list with the numbers of the questions whose labels are right, for example [1, 3]."""
+Return only JSON in this form, with the numbers of the questions whose labels are right.
+{"right": [1, 3]}"""
 
 
 class CompareError(RuntimeError):
@@ -245,18 +246,13 @@ def verdict(new, current):
             f"the new model gave {ahead / len(new):+.1f} complete answers on average, a change needs +{MIN_LEAD}")
 
 
-def parsed(text, kind):
-    """Read JSON of this kind, also with a sentence around it. Return None if there is none."""
-    opening, closing = ("{", "}") if kind is dict else ("[", "]")
-    end = text.rfind(closing) + 1
-    for candidate in (text, text[text.find(opening):end], text[text.rfind(opening):end]):
-        try:
-            value = json.loads(candidate)
-        except ValueError:
-            continue
-        if isinstance(value, kind):
-            return value
-    return None
+def parsed(text, field):
+    """Return the list in this field of a JSON object, also with a sentence around the object, or None."""
+    try:
+        value = json.loads(text[text.find("{"):text.rfind("}") + 1])
+    except ValueError:
+        return None
+    return value[field] if isinstance(value.get(field), list) else None
 
 
 def write_half(author, checker, corpus, public, seen, topics, kept, save):
@@ -276,14 +272,13 @@ def write_half(author, checker, corpus, public, seen, topics, kept, save):
         if STOP.is_set():
             raise CompareError("Stopped.")
         with_answer = min(need[True], max(BATCH // 2, BATCH - need[False]))
-        reply = parsed(author.complete(WRITE, {
+        cases = parsed(author.complete(WRITE, {
             "rules": rules, "questions_with_answer": with_answer,
             "questions_without_answer": min(need[False], BATCH - with_answer),
             "topics": [topics[(number * BATCH + i) % len(topics)] for i in range(BATCH)],
             "earlier_questions": public + [case["question"] for case in kept],
-        }, None), dict)
-        cases = reply.get("questions") if reply else None
-        if not isinstance(cases, list):
+        }, None), "questions")
+        if cases is None:
             unreadable += 1
             continue
         cases = [case for case in cases if isinstance(case, dict) and isinstance(case.get("question"), str)
@@ -295,7 +290,7 @@ def write_half(author, checker, corpus, public, seen, topics, kept, save):
             raise CompareError("Stopped.")
         right = parsed(checker.complete(CHECK, {"rules": rules, "questions": [
             {"number": i, "question": case["question"], "required": case["required"]} for i, case in enumerate(cases, 1)
-        ]}, None), list)
+        ]}, None), "right")
         if right is None:
             unreadable += 1
             continue
@@ -323,18 +318,18 @@ def write_exam(folder, authors):
     chance = random.SystemRandom()
     topics = list(quotable(corpus))
     chance.shuffle(topics)
-    # Confirmed questions survive a failure. The next start goes on from them.
+    # Confirmed questions survive a failure. The next start goes on from them, but only with the
+    # same two authors: each of them has also checked the questions of the other.
     draft, lock = folder / "draft.json", threading.Lock()
-    halves = json.loads(draft.read_text(encoding="utf-8")) if draft.exists() else {}
-    halves = {prefix: halves.get(author, []) for prefix, author in authors.items()}
+    saved = json.loads(draft.read_text(encoding="utf-8")) if draft.exists() else {}
+    halves = saved["halves"] if saved.get("authors") == authors else {prefix: [] for prefix in authors}
     seen |= {normalize(case["question"]) for cases in halves.values() for case in cases}
 
     def save():
         with lock:
             # Replace the draft in one step, so a stop cannot leave half a file.
             part = draft.with_suffix(".part")
-            part.write_text(json.dumps({authors[prefix]: cases for prefix, cases in halves.items()},
-                                       ensure_ascii=False), encoding="utf-8")
+            part.write_text(json.dumps({"authors": authors, "halves": halves}, ensure_ascii=False), encoding="utf-8")
             part.replace(draft)
 
     writers = {prefix: client(name, "medium", 1200) for prefix, name in authors.items()}
