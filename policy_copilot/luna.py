@@ -71,6 +71,9 @@ def final_message(output):
             if kind in ("thread.started", "turn.started", "turn.completed", "error"):
                 continue
             item = event["item"]
+            # A network without WebSockets: Codex says so and answers over HTTPS.
+            if item["type"] == "error" and str(item.get("message")).startswith("Falling back from WebSockets"):
+                continue
             if kind not in ("item.started", "item.updated", "item.completed") or item["type"] not in (
                 "reasoning", "agent_message"
             ):

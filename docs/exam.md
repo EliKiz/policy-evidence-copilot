@@ -33,13 +33,14 @@ python3 -m evaluation.compare gpt-7-luna
    the labels of the other, and disputed questions are dropped. A new exam each time means that
    nobody can tune the system on it. If one of them is compared itself, another model of the
    same vendor writes in its place.
-3. Both models take the exam three times. The totals are also shown for each author, because a
-   model may find questions from its own vendor easier.
+3. Both models take the exam three times. The totals are also shown for each vendor's half,
+   because a model may find questions from its own vendor easier.
 
 The rule is fixed before the results are known. The new model must give no false answer in any
 run. It then replaces the current one in two cases:
 
-- It gives at least five complete answers more on average. Smaller leads are often chance.
+- It gives at least five complete answers more on average. Smaller leads are often chance,
+  and even this one is no proof.
 - The current model gives the same false answer in two runs, and the new one is not behind on
   complete answers.
 
@@ -49,10 +50,12 @@ compared. "Unreadable" counts answers in a wrong format. The product refuses in 
 It runs on the maintainer's computer with Python 3.11 or later, Docker, the Codex CLI signed in
 with ChatGPT and a token from `claude setup-token`. It uses the limits of both subscriptions.
 The exam and the totals are saved in `~/exam`, which only your user can open. After a failure or
-Ctrl-C start the command again: confirmed exam questions are kept. If the exam is already
-complete, add `--exam ~/exam/exam-DATE.json` to go straight to the last step. Turn off model
-training with both vendors first, see below. Read some of the questions afterwards: two models
-can share a mistake.
+Ctrl-C start the command again. It repeats step 1, but confirmed exam questions are kept. If the
+exam is already complete, add the `--exam` option that the command prints to go straight to
+step 3. A model cannot take an exam that it helped to write.
+
+Turn off model training with both vendors first, see below. Read some of the questions
+afterwards: two models can share a mistake.
 
 The rest of this page describes an exam written and run by hand.
 

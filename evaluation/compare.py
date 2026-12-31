@@ -44,6 +44,7 @@ MAX_BATCHES = 12
 SCREEN_MARGIN = 3  # On the 73 development questions, run-to-run noise of the average.
 MIN_LEAD = 5  # On the 50 exam questions with an answer.
 
+RUN = ("run", "--rm", "-T", "--no-deps")
 STOP = threading.Event()  # Set after a failure or Ctrl-C: no thread starts another call.
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -247,7 +248,8 @@ def verdict(new, current):
 def parsed(text, kind):
     """Read JSON of this kind, also with a sentence around it. Return None if there is none."""
     opening, closing = ("{", "}") if kind is dict else ("[", "]")
-    for candidate in (text, text[text.find(opening):text.rfind(closing) + 1]):
+    end = text.rfind(closing) + 1
+    for candidate in (text, text[text.find(opening):end], text[text.rfind(opening):end]):
         try:
             value = json.loads(candidate)
         except ValueError:
@@ -308,6 +310,8 @@ def write_half(author, checker, corpus, public, seen, topics, kept, save):
 
 def authors_for(names):
     """An author must not take its own exam, so its stand-in from the same vendor writes instead."""
+    if any(set(pair) <= set(names) for pair in AUTHORS.values()):
+        raise CompareError("Both models write exams, so nobody can write one for them. Add another author to AUTHORS.")
     return {prefix: next(author for author in pair if author not in names) for prefix, pair in AUTHORS.items()}
 
 
@@ -327,8 +331,11 @@ def write_exam(folder, authors):
 
     def save():
         with lock:
-            draft.write_text(json.dumps({authors[prefix]: cases for prefix, cases in halves.items()},
-                                        ensure_ascii=False), encoding="utf-8")
+            # Replace the draft in one step, so a stop cannot leave half a file.
+            part = draft.with_suffix(".part")
+            part.write_text(json.dumps({authors[prefix]: cases for prefix, cases in halves.items()},
+                                       ensure_ascii=False), encoding="utf-8")
+            part.replace(draft)
 
     writers = {prefix: client(name, "medium", 1200) for prefix, name in authors.items()}
     # Different topics, so the halves do not repeat each other.
@@ -339,24 +346,31 @@ def write_exam(folder, authors):
                  for number, case in enumerate(cases, 1)]
     chance.shuffle(questions)
     path = folder / f"exam-{datetime.now():%Y-%m-%d-%H%M%S}.json"
-    path.write_text(json.dumps({"questions": questions}, indent=2, ensure_ascii=False), encoding="utf-8")
+    path.write_text(json.dumps({"authors": list(authors.values()), "questions": questions}, indent=2,
+                               ensure_ascii=False), encoding="utf-8")
     draft.unlink()
     return path
 
 
 def compare(new, current, exam, folder):
     names = [new, current]
-    authors = authors_for(names)
+    if exam is None:
+        authors = authors_for(names)
+    else:
+        parse_exam(exam.read_bytes())
+        authors = {}
+        for name in names:
+            if name in json.loads(exam.read_bytes()).get("authors", ()):
+                raise CompareError(f"{name} wrote questions of this exam. Start without --exam.")
     compose("build", "exam")
     print("Checking that every model answers.", file=sys.stderr)
-    everyone = dict.fromkeys([*names, *(authors.values() if exam is None else ())])
+    everyone = dict.fromkeys([*names, *authors.values()])
     # A rejected token or a model without access stops here, not after the first step.
     together({name: lambda name=name: client(name).complete("Return only YES.", {}, 6) for name in everyone})
-    run = ("run", "--rm", "-T", "--no-deps")
     if exam is None:
         print("\n1. Development questions")
         dataset = load_dataset(split="development")
-        saved = json.loads(compose(*run, "--entrypoint", "python", "exam", "-m", "evaluation.retrieval",
+        saved = json.loads(compose(*RUN, "--entrypoint", "python", "exam", "-m", "evaluation.retrieval",
                                    "--retriever", "compare", "--rerank", "--split", "development"))
         found = {before["question"]: {"dense_top_five": before["top_five"], "reranked_top_five": after["top_five"]}
                  for before, after in zip(saved["dense"]["queries"], saved["dense_reranked"]["queries"], strict=True)}
@@ -370,20 +384,30 @@ def compare(new, current, exam, folder):
         print("\n2. New exam")
         exam = write_exam(folder, authors)
         print(f"Saved as {exam}")
+    try:
+        take_exam(names, exam, folder)
+    except BaseException:
+        print(f"\nThe exam is complete. To go on with it, add: --exam {exam}", file=sys.stderr)
+        raise
+
+
+def take_exam(names, exam, folder):
     print("\n3. Exam")
     dataset = parse_exam(exam.read_bytes())
-    by_id = json.loads(compose(*run, "exam", "--search", exam=exam))["found"]
+    by_id = json.loads(compose(*RUN, "exam", "--search", exam=exam))["found"]
     found = {query["question"]: by_id[query["id"]] for query in dataset[1]["queries"]}
     reports = ask(names, dataset, found)
     totals = {name: count(reports[name], dataset) for name in names}
     for name in names:
         show(name, totals[name])
-    for prefix, author in authors.items():
+    # The first letter of a question ID names the vendor of its author.
+    for prefix, vendor in (("a", "GPT"), ("c", "Claude")):
         for name in names:
             half = count(reports[name], dataset, prefix)
             if half[0]["answerable"]:
-                print(f"  {name} on the questions of {author}: {average(half, 'complete'):.1f} "
+                print(f"  {name} on the questions written by {vendor}: {average(half, 'complete'):.1f} "
                       f"of {half[0]['answerable']} complete on average")
+    new, current = names
     change, reason = verdict(totals[new], totals[current])
     print(f"\n{f'Change to {new}' if change else f'Keep {current}'}: {reason}.")
     with open(folder / "results.jsonl", "a", encoding="utf-8") as file:
@@ -419,7 +443,7 @@ def main(argv=None):
     except (CompareError, ClaudeError, LunaError, ExamFormatError) as error:
         parser.exit(1, f"\n{error}\n")
     except KeyboardInterrupt:
-        parser.exit(130, "\nStopped. Start again to go on: confirmed exam questions are kept.\n")
+        parser.exit(130, "\nStopped. Confirmed exam questions are kept.\n")
     except Exception as error:
         # Other messages could quote a question.
         parser.exit(1, f"\nThe comparison stopped: {type(error).__name__}\n")

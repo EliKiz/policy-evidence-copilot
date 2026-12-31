@@ -81,6 +81,8 @@ class RuleTests(unittest.TestCase):
     def test_an_author_does_not_take_its_own_exam(self):
         self.assertEqual(compare.authors_for(["gpt-7-luna", "gpt-6-luna"]), {"a": "gpt-6.3-astra", "c": "claude-opus-5-6"})
         self.assertEqual(compare.authors_for(["claude-opus-5-6", "gpt-6-luna"])["c"], "claude-sonnet-5-6")
+        with self.assertRaisesRegex(compare.CompareError, "write exams"):
+            compare.authors_for(["claude-opus-5-6", "claude-sonnet-5-6"])
 
     def test_a_gpt_model_is_asked_again_after_a_failure(self):
         class Model:
@@ -100,6 +102,7 @@ class RuleTests(unittest.TestCase):
 
     def test_reads_json_with_a_sentence_around_it(self):
         self.assertEqual(compare.parsed("Question 2 is doubtful.\n[1, 3]", list), [1, 3])
+        self.assertEqual(compare.parsed("Question [2] is doubtful.\n[1, 3]", list), [1, 3])
         self.assertEqual(compare.parsed('Here: {"questions": []} Done.', dict), {"questions": []})
         for text in ("Sorry", "{}"):
             self.assertIsNone(compare.parsed(text, list))
@@ -258,14 +261,13 @@ class ComparisonTests(unittest.TestCase):
         code, output = self.run_compare("gpt-7-luna")
         self.assertEqual(code, 0, output)
         self.assertIn("gpt-7-luna: complete 50, 50, 50 of 50, false 0, 0, 0 of 50", output)
-        self.assertIn("gpt-7-luna on the questions of claude-opus-5-6: 25.0 of 25", output)
+        self.assertIn("gpt-7-luna on the questions written by Claude: 25.0 of 25", output)
         self.assertIn("Keep gpt-6-luna: the new model gave +0.0", output)
         for question in self.exam():
             self.assertNotIn(question, output)
         self.assertNotIn("secret-token", output)
         result = json.loads(Path(self.home, "exam", "results.jsonl").read_text())
         self.assertFalse(result["change"])
-
         self.assertEqual(stat.S_IMODE(Path(self.home, "exam").stat().st_mode), 0o700)
 
         # After a failure the same exam is used again, without the first two steps.
@@ -276,6 +278,11 @@ class ComparisonTests(unittest.TestCase):
         self.assertNotIn("Development", output)
         self.chatty = {"gpt-7-luna"}
         self.assertIn("unreadable 100, 100, 100", self.run_compare("gpt-7-luna", "--exam", str(exam))[1])
+        self.assertIn("claude-opus-5-6 wrote questions", self.run_compare("claude-opus-5-6", "--exam", str(exam))[1])
+        with patch.object(compare, "ask", side_effect=KeyboardInterrupt):
+            code, output = self.run_compare("gpt-7-luna", "--exam", str(exam))
+        self.assertEqual(code, 130)
+        self.assertIn(f"add: --exam {exam.resolve()}", output)
         self.assertIn("does not exist", self.run_compare("gpt-7-luna", "--exam", "missing.json")[1])
 
     def test_ctrl_c_stops_every_thread(self):
@@ -283,7 +290,7 @@ class ComparisonTests(unittest.TestCase):
             code, output = self.run_compare("gpt-7-luna")
         self.assertEqual(code, 130)
         self.assertTrue(compare.STOP.is_set())
-        self.assertIn("confirmed exam questions are kept", output)
+        self.assertIn("Confirmed exam questions are kept", output)
 
     def test_missing_docker_is_named(self):
         self.docker.side_effect = FileNotFoundError

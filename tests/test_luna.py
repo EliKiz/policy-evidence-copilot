@@ -71,6 +71,13 @@ class LunaTests(unittest.TestCase):
     def test_a_reconnect_does_not_lose_the_answer(self):
         self.assertEqual(final_message('{"type":"error","message":"Reconnecting... 1/5"}\n' + finished("YES")), "YES")
 
+    def test_only_the_https_fallback_is_an_accepted_error_item(self):
+        def item(message):
+            return json.dumps({"type": "item.completed", "item": {"type": "error", "message": message}}) + "\n"
+        self.assertEqual(final_message(item("Falling back from WebSockets to HTTPS transport") + finished("YES")), "YES")
+        with self.assertRaises(LunaError):
+            final_message(item("Model metadata not found") + finished("YES"))
+
     def test_another_model_effort_and_timeout_reach_the_program(self):
         self.cli.side_effect = [self.login, subprocess.CompletedProcess([], 0, finished("YES"), "")]
         Luna("gpt-7-astra", "medium", 1200).complete("Write", {}, None)
