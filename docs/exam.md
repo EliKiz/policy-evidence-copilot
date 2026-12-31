@@ -128,6 +128,18 @@ in to the Codex CLI with ChatGPT on the host. Check that `codex login status`
 reports ChatGPT sign-in. The script uses Python 3.11 or later on the host and
 the existing Compose search service. No local answer server is needed.
 
+**Before sending any hidden questions**, turn off **Improve the model for
+everyone** in ChatGPT on the web under **Settings → Data controls**. This
+[training preference also applies to Codex](https://help.openai.com/en/articles/7730893-data-controls-in-chatgpt).
+Keep it off throughout the exam to exclude these conversations from model
+training. On a managed account, check the workspace policy first.
+
+The questions and retrieved evidence go to OpenAI. The CLI's
+[`--ephemeral` flag](https://learn.chatgpt.com/docs/non-interactive-mode)
+prevents local session files. Server retention follows the
+[applicable account and workspace policies](https://learn.chatgpt.com/docs/auth).
+The script cannot set a server deletion date or guarantee zero retention.
+
 ```sh
 POLICY_EXAM_FILE=~/exam/exam.json bash evaluation/exam_openai.sh --runs 3
 ```
@@ -143,9 +155,9 @@ fresh `codex exec` with `gpt-6-luna` at low effort. The two CLIs add different
 instructions around the same selection and verification prompts. The grader
 and the handling of malformed replies are shared.
 
-The questions and retrieved evidence go to OpenAI. Use synthetic questions,
-keep the exam file outside the checkout and close coding agents during the
-exam. The CLI runs in an empty temporary directory with ephemeral sessions,
+Use synthetic questions, keep the exam file outside the checkout and close
+other coding agents during the exam. The CLI runs in an empty temporary
+directory with ephemeral sessions,
 history off, read-only permissions, and shell, apps and web search disabled.
 The script prints totals and optionally failed IDs with `--failed`. It keeps
 the ChatGPT login on the host and rejects API key sign-in.
